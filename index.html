@@ -29,7 +29,11 @@
   <div id="banner"></div>
   <div id="respawn" class="hidden"></div>
   <div id="vignette"></div>
-  <div id="deskhint">WASD move · click to shoot · E / right-click super</div>
+  <div id="handwrap">
+    <div id="energy"><div id="energy-fill"></div><div id="energy-ticks"></div><b id="energy-num">4</b></div>
+    <div id="hand"></div>
+  </div>
+  <div id="deskhint">WASD move · click to shoot · E / right-click super · drag cards or press 1–4</div>
 </div>
 
 <!-- menus -->
@@ -56,8 +60,8 @@
           <div class="row"><button class="btn yellow" id="b-friend">Fight!</button><button class="btn ghost small" id="b-friend-x">Dismiss</button></div>
         </div>
         <button class="btn yellow big" id="b-ladder">▶ Play Ladder<small id="h-diff">vs Easy bot</small></button>
-        <button class="btn purple" id="b-clone">🪞 Fight My Clone</button>
-        <button class="btn blue" id="b-upgrade">⬆ Upgrade</button>
+        <div class="row2"><button class="btn green" id="b-deck">🃏 Deck</button><button class="btn purple" id="b-collection">📖 Collection <span id="h-ncards"></span></button></div>
+        <div class="row2"><button class="btn purple" id="b-clone">🪞 Fight My Clone</button><button class="btn blue" id="b-upgrade">⬆ Upgrade</button></div>
         <div class="clone-card" id="clone-card"></div>
       </div>
     </div>
@@ -73,6 +77,25 @@
     <div class="cards" id="cards"></div>
   </section>
 
+  <section id="deck" class="screen hidden">
+    <header class="topbar">
+      <button class="iconbtn" id="deck-back" aria-label="Back">←</button>
+      <h2>Deck <small id="deck-info"></small></h2>
+    </header>
+    <div class="hint">Pick 4 clones to bring into battle. Tap to add or remove.</div>
+    <div class="deckslots" id="deckslots"></div>
+    <div class="cgrid" id="deckpool"></div>
+  </section>
+
+  <section id="collection" class="screen hidden">
+    <header class="topbar">
+      <button class="iconbtn" id="col-back" aria-label="Back">←</button>
+      <h2>Collection <small id="col-info"></small></h2>
+    </header>
+    <div class="hint">Beat a clone to capture it. Capturing it again levels it up (+8% each).</div>
+    <div class="cgrid big" id="colgrid"></div>
+  </section>
+
   <section id="results" class="screen hidden">
     <div class="res-box">
       <div class="res-title" id="r-title">VICTORY</div>
@@ -81,6 +104,7 @@
         <div class="pill trophy big" id="r-trophy">🏆 +8</div>
         <div class="pill coin big" id="r-coins">🪙 +25</div>
       </div>
+      <div id="r-capture" class="capture hidden"><div class="cap-card" id="r-cap-card"></div><div class="cap-text" id="r-cap-text"></div></div>
       <div class="res-note" id="r-note"></div>
       <div id="r-ask" class="ask hidden">
         <div id="r-ask-q">Did that clone play like them?</div>

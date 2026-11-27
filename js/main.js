@@ -5,11 +5,11 @@ import { ArenaScene } from './game.js';
 import { makeTextures } from './textures.js';
 import { Controls } from './input.js';
 import { unlockAudio, sfx, setMuted, isMuted } from './audio.js';
+import { POOL, FOUNDERS, traitsOf, costOf, allCards, selfCard, friendCard, capture, scaleSkill, MAX_CARD_LEVEL } from './cards.js';
 
 const $ = (s) => document.querySelector(s);
 const profile = loadProfile();
 window.__doppel = { profile };
-const BOT_NAMES = ['Rusty', 'Pixel', 'Nova', 'Bolt', 'Ziggy', 'Mako', 'Juno', 'Kite', 'Echo', 'Fizz'];
 
 // ---------- Phaser ----------
 const DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -48,7 +48,32 @@ const hud = {
   hurt() { const v = $('#vignette'); v.classList.add('on'); clearTimeout(this._v); this._v = setTimeout(() => v.classList.remove('on'), 60); },
   superFlash() { if (navigator.vibrate) navigator.vibrate(30); },
   superUsed() {},
+  toast(m) { toast(m); },
+  // the hand of clone cards at the bottom middle
+  setHand(sc) {
+    const box = $('#hand'); box.innerHTML = '';
+    sc.hands[0].forEach((c, i) => {
+      const el = document.createElement('div');
+      el.className = 'hcard b-' + c.brawler; el.dataset.slot = i; el.dataset.cost = c.cost;
+      el.innerHTML = `<div class="cost">${c.cost}</div><img src="${portraits[c.brawler]}" alt=""><div class="cn">${esc(c.short || c.name)}</div>`;
+      box.appendChild(el);
+    });
+    for (const c of sc.waiting[0]) {
+      const el = document.createElement('div');
+      el.className = 'hcard waiting b-' + c.brawler;
+      el.innerHTML = `<div class="cost">${c.cost}</div><img src="${portraits[c.brawler]}" alt=""><div class="cn">on field</div>`;
+      box.appendChild(el);
+    }
+    this._e = -1;
+  },
   tick(sc) {
+    const e = sc.energy[0];
+    $('#energy-fill').style.transform = `scaleX(${e / 10})`;
+    const ei = Math.floor(e);
+    if (ei !== this._e) {
+      this._e = ei; $('#energy-num').textContent = ei;
+      for (const el of document.querySelectorAll('.hcard[data-slot]')) el.classList.toggle('poor', +el.dataset.cost > e);
+    }
     const t = Math.max(0, Math.ceil(sc.clock));
     const s = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
     if (s !== this._t) { this._t = s; const el = $('#timer'); el.textContent = s; el.classList.toggle('low', t <= 15); }
@@ -89,6 +114,48 @@ function styleChips(st) {
   return chips.map((c) => `<span class="chip">${c}</span>`).join('');
 }
 
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const OWNER = { self: 'Your clone', founder: 'Founder', pool: 'Captured', friend: 'Friend' };
+function cardHTML(c, opts = {}) {
+  const st = c.style;
+  const bar = (label, v) => `<div>${label}<i><b style="width:${Math.round(Math.max(0, Math.min(1, v)) * 100)}%"></b></i></div>`;
+  return `<div class="ccard b-${c.brawler}${opts.indeck ? ' indeck' : ''}" data-id="${esc(c.id)}">
+    <div class="cost">${costOf(c)}</div>${c.owner !== 'self' ? `<div class="clv">Lv ${c.level}</div>` : ''}
+    <img src="${portraits[c.brawler]}" alt=""><div class="cn">${esc(c.short || c.name)}</div>
+    <div class="badges">${traitsOf(st).map((t) => `<span>${t}</span>`).join('')}</div>
+    ${opts.detail ? `<div class="own">${OWNER[c.owner]}${c.untrained ? ' · still learning' : ''} · ${BRAWLERS[c.brawler].name}</div>
+      <div class="stats">${bar('Aggro', st.approach)}${bar('Range', st.dist / 700)}${bar('Dodge', st.dodge)}${bar('Aim', st.acc)}</div>` : ''}
+  </div>`;
+}
+const cards = () => allCards(profile, cloneStyle);
+function deckCards() {
+  const all = cards();
+  const d = (profile.deck || []).map((id) => all.find((c) => c.id === id)).filter(Boolean);
+  return d.length ? d : [all[0], ...FOUNDERS].slice(0, 4);
+}
+function renderDeck() {
+  const all = cards(), deck = deckCards();
+  const avg = deck.reduce((a, c) => a + costOf(c), 0) / Math.max(1, deck.length);
+  $('#deck-info').textContent = `${deck.length}/4 · avg cost ${avg.toFixed(1)}`;
+  $('#deckslots').innerHTML = [0, 1, 2, 3].map((i) => deck[i] ? cardHTML(deck[i], { indeck: true }) : '<div class="empty">empty</div>').join('');
+  const ids = deck.map((c) => c.id);
+  $('#deckpool').innerHTML = all.map((c) => cardHTML(c, { indeck: ids.includes(c.id) })).join('');
+  for (const el of document.querySelectorAll('#deck .ccard')) el.onclick = () => {
+    const id = el.dataset.id, d = deckCards().map((c) => c.id);
+    if (d.includes(id)) { if (d.length <= 1) { toast('Keep at least 1 card'); return; } profile.deck = d.filter((x) => x !== id); }
+    else if (d.length >= 4) { toast('Deck full — tap a card in your deck to remove it'); return; }
+    else profile.deck = [...d, id];
+    sfx.card(); save(); renderDeck();
+  };
+  show('deck');
+}
+function renderCollection() {
+  const all = cards();
+  $('#col-info').textContent = `${(profile.cards || []).length} captured`;
+  $('#colgrid').innerHTML = all.map((c) => cardHTML(c, { detail: true })).join('');
+  show('collection');
+}
+
 function renderHome() {
   const sel = profile.selected;
   $('#pname').value = profile.name;
@@ -96,7 +163,8 @@ function renderHome() {
   $('#h-portrait').src = portraits[sel];
   $('#h-bname').textContent = BRAWLERS[sel].name;
   $('#h-blevel').textContent = 'Power ' + profile.levels[sel];
-  $('#h-diff').textContent = 'vs ' + ladderDifficulty(profile.trophies) + ' bot · +8 / −5 🏆';
+  { const d = ladderDifficulty(profile.trophies); $('#h-diff').textContent = `vs ${d === 'easy' ? 'an' : 'a'} ${d} clone · +8 / −5 🏆`; }
+  $('#h-ncards').textContent = `(${cards().length})`;
   $('#mute').textContent = isMuted() ? '🔇' : '🔊';
   const st = cloneStyle(profile.cloneHistory);
   $('#clone-card').innerHTML = st
@@ -104,7 +172,7 @@ function renderHome() {
     : 'Play a match and your clone starts learning how you play.';
   if (friend) {
     $('#friend-card').classList.remove('hidden');
-    $('#friend-title').textContent = `Fight ${friend.name}'s clone`;
+    $('#friend-title').textContent = `Fight ${friend.name}'s clone — win to capture it`;
     $('#friend-sub').innerHTML = `${BRAWLERS[friend.style.brawler].name} · ${styleChips(friend.style)}`;
   } else $('#friend-card').classList.add('hidden');
   show('home');
@@ -144,22 +212,33 @@ function startMatch(mode, opts = {}) {
   lastMode = mode;
   const pb = opts.playerBrawler || profile.selected;
   const player = { name: profile.name, brawler: pb, level: profile.levels[pb] };
-  let enemy;
+  let enemy, prize = null;
+  const diff = ladderDifficulty(profile.trophies);
+  const lvl = Math.min(MAX_LEVEL, 1 + Math.floor(profile.trophies / 60));
+  const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map((x) => x[1]);
   if (mode === 'ladder') {
-    const diff = ladderDifficulty(profile.trophies);
-    const pool = BRAWLER_IDS;
-    const b = pool[Math.floor(Math.random() * pool.length)];
-    enemy = { name: BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)] + ' (bot)', brawler: b, level: Math.min(MAX_LEVEL, 1 + Math.floor(profile.trophies / 60)), style: PRESETS[diff] };
+    // opponent hero = a named clone from the pool, or a friend clone you've met
+    const met = (profile.met || []).map(friendCard);
+    const pick = met.length && Math.random() < 0.3 ? met[Math.floor(Math.random() * met.length)] : POOL[Math.floor(Math.random() * POOL.length)];
+    prize = pick;
+    enemy = { name: pick.short || pick.name, brawler: pick.brawler, level: lvl, style: pick.owner === 'pool' ? scaleSkill(pick.style, diff) : pick.style };
   } else if (mode === 'clone') {
     const st = cloneStyle(profile.cloneHistory);
     enemy = { name: profile.name + "'s clone", brawler: st.brawler, level: profile.levels[st.brawler], style: st };
   } else if (mode === 'friend') {
+    prize = friendCard(friend);
     enemy = { name: friend.name + "'s clone", brawler: friend.style.brawler, level: profile.levels[pb], style: friend.style };
+    profile.met = [{ name: friend.name, style: friend.style }, ...(profile.met || []).filter((m) => !(m.name === friend.name && m.style.brawler === friend.style.brawler))].slice(0, 12);
+    save();
   } else if (mode === 'sim') {
     enemy = opts.enemy;
   }
+  // decks: mine from the Deck screen; the opponent brings 4 pool clones (skill scaled to the ladder)
+  const deck = opts.deck || deckCards();
+  const enemyDeck = opts.enemyDeck || shuffle(POOL.filter((c) => !prize || c.id !== prize.id)).slice(0, 4)
+    .map((c) => ({ ...c, level: lvl, style: mode === 'friend' ? c.style : scaleSkill(c.style, diff) }));
   const cfg = {
-    mode, player, enemy, hud, controls,
+    mode, player, enemy, hud, controls, deck, enemyDeck, prize: opts.prize || prize, autoDeploy: !!opts.autoDeploy,
     record: mode !== 'sim' || !!opts.record,
     autopilot: opts.autopilot || null,
     speed: opts.speed || 1,
@@ -196,6 +275,21 @@ function endMatch(mode, r, cfg) {
   $('#r-trophy').textContent = `🏆 ${dT >= 0 ? '+' : '−'}${Math.abs(dT)}`;
   $('#r-trophy').classList.toggle('hidden', mode !== 'ladder');
   $('#r-coins').textContent = `🪙 +${dC}`;
+  // capture: beating a clone adds it to your collection (again = level up)
+  const cap = $('#r-capture');
+  let captured = null;
+  if (r.result === 'win' && cfg.prize) {
+    captured = capture(profile, cfg.prize);
+    save();
+    $('#r-cap-card').innerHTML = cardHTML(captured.card);
+    $('#r-cap-card').style.animation = 'none'; void $('#r-cap-card').offsetWidth; $('#r-cap-card').style.animation = '';
+    $('#r-cap-text').textContent = captured.dup ? `${captured.card.short || captured.card.name} levelled up to Lv ${captured.card.level}!` : `You captured ${captured.card.short || captured.card.name}!`;
+    cap.classList.remove('hidden');
+    setTimeout(() => sfx.capture(), 350);
+  } else cap.classList.add('hidden');
+  window.__doppel.lastCapture = captured && { id: captured.card.id, level: captured.card.level, dup: captured.dup };
+  lastCaptureFriend = captured && captured.card.owner === 'friend' ? captured.card : null;
+  $('#r-share').innerHTML = lastCaptureFriend ? `📤 Tell ${esc(lastCaptureFriend.short)}` : '📤 Share my clone';
   const notes = [];
   if (r.stats) notes.push('Your clone studied this match and got a little more like you.');
   else if (mode !== 'sim') notes.push('Match too short for your clone to learn from.');
@@ -216,6 +310,7 @@ function endMatch(mode, r, cfg) {
   show('results');
 }
 
+let lastCaptureFriend = null;
 function shareLink() {
   const st = cloneStyle(profile.cloneHistory);
   if (!st) return null;
@@ -224,11 +319,14 @@ function shareLink() {
 async function shareClone() {
   const url = shareLink();
   if (!url) { toast('Play a match first so your clone can learn.'); return; }
-  const text = `Can you beat my Doppel clone? It plays just like me.`;
+  const text = lastCaptureFriend
+    ? `I captured your clone, come win it back: ${url}`
+    : `Can you beat my Doppel clone? It plays just like me.`;
+  window.__doppel.lastShareText = text;
   if (navigator.share) {
-    try { await navigator.share({ title: 'Doppel', text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.share(lastCaptureFriend ? { title: 'Doppel', text } : { title: 'Doppel', text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
   }
-  try { await navigator.clipboard.writeText(url); toast('Link copied! Send it to a friend.'); }
+  try { await navigator.clipboard.writeText(lastCaptureFriend ? text : url); toast('Link copied! Send it to a friend.'); }
   catch (e) { window.__doppel.lastShare = url; toast('Copy this link: ' + url); }
 }
 window.__doppel.shareLink = shareLink;
@@ -246,6 +344,11 @@ function wire() {
   $('#b-upgrade').onclick = () => { unlockAudio(); sfx.click(); renderSelect(); };
   $('#b-brawlers').onclick = () => { unlockAudio(); sfx.click(); renderSelect(); };
   $('#sel-back').onclick = () => { sfx.click(); renderHome(); };
+  $('#b-deck').onclick = () => { unlockAudio(); sfx.click(); renderDeck(); };
+  $('#b-collection').onclick = () => { unlockAudio(); sfx.click(); renderCollection(); };
+  $('#deck-back').onclick = () => { sfx.click(); renderHome(); };
+  $('#col-back').onclick = () => { sfx.click(); renderHome(); };
+  wireHand();
   $('#b-friend').onclick = () => { sfx.click(); startMatch('friend'); };
   $('#b-friend-x').onclick = () => { history.replaceState(null, '', location.pathname + location.search); friend = null; renderHome(); };
   $('#r-again').onclick = () => { sfx.click(); startMatch(lastMode === 'sim' ? 'ladder' : lastMode); };
@@ -266,6 +369,44 @@ function wire() {
   document.addEventListener('pointerdown', unlockAudio, { once: true });
 }
 
+// Drag a card from the hand onto your half of the arena to deploy it.
+function wireHand() {
+  const hand = $('#hand');
+  let drag = null;
+  hand.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('.hcard[data-slot]');
+    if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    try { hand.setPointerCapture(e.pointerId); } catch (_) { /* */ }
+    const g = el.cloneNode(true); g.classList.add('dragghost'); g.classList.remove('poor');
+    document.body.appendChild(g);
+    drag = { id: e.pointerId, slot: +el.dataset.slot, g, el };
+    el.style.opacity = '0.3';
+    const sc = window.__doppel.scene; if (sc) sc.dragging = true;
+    sfx.card(); moveGhost(e);
+  });
+  const handTop = () => hand.getBoundingClientRect().top - 12;
+  const moveGhost = (e) => {
+    drag.g.classList.toggle('over', e.clientY < handTop());
+    drag.g.style.transform = `translate(${e.clientX - 28}px, ${e.clientY - (e.clientY < handTop() ? 28 : 60)}px)`;
+  };
+  window.addEventListener('pointermove', (e) => { if (drag && e.pointerId === drag.id) moveGhost(e); });
+  const end = (e, cancel) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    d.g.remove(); d.el.style.opacity = '';
+    const sc = window.__doppel.scene; if (sc) sc.dragging = false;
+    if (!cancel && e.clientY < handTop()) controls.events.push({ type: 'deploy', slot: d.slot, screen: { x: e.clientX, y: e.clientY } });
+    else if (!cancel) toast('Drag the card onto your half of the arena');
+  };
+  window.addEventListener('pointerup', (e) => end(e));
+  window.addEventListener('pointercancel', (e) => end(e, true));
+  window.addEventListener('keydown', (e) => {
+    const n = +e.key;
+    if (n >= 1 && n <= 4 && !$('#hud').classList.contains('hidden')) controls.events.push({ type: 'deploy', slot: n - 1, screen: null });
+  });
+}
+
 function ready() {
   readHash();
   wire();
@@ -273,5 +414,5 @@ function ready() {
   game.loop.sleep();
   $('#loading').remove();
   // test hooks (used by the automated checks)
-  Object.assign(window.__doppel, { startMatch, renderHome, cloneStyle, encodeClone, decodeClone, PRESETS });
+  Object.assign(window.__doppel, { startMatch, renderHome, renderDeck, renderCollection, cloneStyle, encodeClone, decodeClone, PRESETS, POOL, FOUNDERS, deckCards, cards });
 }

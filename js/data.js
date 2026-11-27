@@ -70,6 +70,9 @@ const defaults = () => ({
   cloneHistory: [], // last 5 match stat records (newest first)
   feedback: [],     // "did the clone feel like them?" answers
   matches: 0,
+  deck: ['self', 'rex', 'mia', 'zed'], // 4 clone card ids
+  cards: [],        // captured clone cards
+  met: [],          // friend clones met through share links
 });
 
 export function loadProfile() {

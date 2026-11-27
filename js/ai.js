@@ -29,7 +29,8 @@ export class BotBrain {
     const s = this.s, B = me.def;
     const now = game.now;
 
-    // perception with reaction delay
+    // perception with reaction delay (forget the old target's trail when switching targets)
+    if (enemy !== this.target) { this.target = enemy; this.history = []; this.lastSeen = null; }
     const visible = enemy.alive && game.canSee(me, enemy);
     if (visible) this.history.push({ t: now, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy });
     while (this.history.length > 1 && now - this.history[1].t > s.reaction) this.history.shift();
@@ -100,7 +101,7 @@ export class BotBrain {
     else {
       this.dodge = null;
       for (const b of game.bullets) {
-        if (b.owner === me || this.seen.has(b.id)) continue;
+        if (b.owner.team === me.team || this.seen.has(b.id)) continue;
         const rx = me.x - b.x, ry = me.y - b.y;
         const sp = Math.hypot(b.vx, b.vy) || 1;
         const bx = b.vx / sp, by = b.vy / sp;

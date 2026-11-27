@@ -1,4 +1,4 @@
-# Doppel — Phase 1 prototype
+# Doppel — v2: clones in every match
 
 A 1v1 top-down arena shooter in which every player has an AI **clone** that learns how they play. You can fight your own clone, or share a link so friends can fight it.
 
@@ -23,8 +23,17 @@ Each power level (1–5) adds +8% HP and damage. Upgrades cost coins.
 - `js/ai.js` is one bot brain driven by those numbers. Ladder bots (easy/normal/hard) use the same brain with preset numbers.
 - Share links put the clone in the URL: `#c=<base64url>` (about 22 characters).
 
+## v2 core loop: clone cards
+- **Capture:** beat a clone (ladder opponent or a friend's share link) and it joins your collection as a card. Capturing the same clone again levels it up (+8% HP/damage per level, max Lv 10).
+- **Cards** show the owner's name, brawler, 2 trait badges worked out from its stats (Rusher, Bush camper, Sniper, Dodger, Finisher, Zig-zagger) and an energy cost of 2–5 based on its skill.
+- **Deck:** pick 4 cards. Starter collection = your own clone + founders Rex the Rusher, Mia the Camper and Zed the Sniper.
+- **In a match:** energy fills 1 point every 2.5 s (max 10). Drag a card from the hand (bottom middle) onto your half of the arena, or press 1–4 on desktop. The clone drops in as an ally for 20 s, or until it's knocked out. Deployed clones have 75% of a hero's HP. A played card leaves the hand while its clone is on the field, then cycles back to the end of the hand.
+- **Opponents:** ladder heroes are drawn from 12 seeded clone personalities plus friend clones you've met. They bring 4 cards and deploy with the same energy rules.
+- **Scoring:** only hero knockouts count (first to 3, or most after 2:00). Knocking out a deployed clone gives your hero 50% Super charge.
+- Tuning knobs live in `js/cards.js` (`ENERGY`, `CLONE_LIFE`, `CLONE_HP`, trait formulas, costs).
+
 ## Files
-`index.html`, `css/style.css`, `js/main.js` (menus, HUD, progression), `js/game.js` (match), `js/ai.js`, `js/clone.js`, `js/input.js`, `js/audio.js` (WebAudio synth), `js/textures.js`, `js/data.js`.
+`index.html`, `css/style.css`, `js/main.js` (menus, HUD, progression), `js/game.js` (match), `js/ai.js`, `js/clone.js`, `js/cards.js` (clone cards, pools), `js/input.js`, `js/audio.js` (WebAudio synth), `js/textures.js`, `js/data.js`.
 
 ## Credits
 - Engine: [Phaser 3](https://phaser.io) (MIT).
