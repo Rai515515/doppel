@@ -1,29 +1,34 @@
 // The arena match: simulation + rendering + game feel.
-import { BRAWLERS, ARENA, WALLS, BUSHES, SPAWNS, MATCH, levelMult } from './data.js';
+import { BRAWLERS, ARENA, WALLS, BUSHES, SPAWNS, MATCH, CORE, levelMult, setArena } from './data.js';
 import { BotBrain } from './ai.js';
 import { StatsRecorder } from './clone.js';
-import { ENERGY, CLONE_LIFE, CLONE_HP, costOf } from './cards.js';
+import { ENERGY, CLONE_LIFE, CLONE_HP, costOf, rarityOf, RARITY_MULT, POOL, HAND_SIZE } from './cards.js';
 import { sfx } from './audio.js';
 import { makeTextures, TEX_SCALE } from './textures.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// temporary fighters (card clones, survival waves, phantom decoys) never respawn or score
+const TEMP = new Set(['clone', 'wave', 'decoy']);
+export const isTemp = (f) => TEMP.has(f.kind);
 let BID = 1;
 let AID = 1;
 
 class Fighter {
-  // kind: 'hero' (respawns, scores KOs) or 'clone' (deployed from a card, temporary)
-  constructor(team, brawlerId, level, name, kind = 'hero') {
+  // kind: 'hero' / 'mate' (respawn, KOs score) or 'clone' / 'wave' / 'decoy' (temporary)
+  constructor(team, brawlerId, level, name, kind = 'hero', mult = 1) {
     this.team = team; this.def = BRAWLERS[brawlerId]; this.name = name; this.level = level; this.kind = kind;
-    const m = levelMult(level);
-    this.maxHp = Math.round(this.def.hp * m * (kind === 'clone' ? CLONE_HP : 1)); this.dmgMult = m;
+    const m = levelMult(level) * mult;
+    this.maxHp = Math.round(this.def.hp * m * (TEMP.has(kind) ? CLONE_HP : 1)); this.dmgMult = m;
     this.speed = this.def.speed; this.rangeMult = 1;
-    this.r = this.def.id === 'brute' ? 26 : this.def.id === 'lancer' ? 21 : 23;
+    this.r = this.def.id === 'brute' ? 26 : this.def.id === 'lancer' || this.def.id === 'phantom' ? 21 : 23;
+    this.spawnDy = 0; this.stunT = 0; this.shield = 0; this.shieldT = 0; this.invisT = 0;
     this.kos = 0;
     this.reset();
   }
   reset() {
     const sp = SPAWNS[this.team];
-    this.x = sp.x; this.y = sp.y; this.vx = 0; this.vy = 0;
+    this.x = sp.x; this.y = sp.y + this.spawnDy; this.vx = 0; this.vy = 0;
+    this.stunT = 0; this.shield = 0; this.shieldT = 0;
     this.hp = this.maxHp; this.alive = true; this.respawnT = 0;
     this.ammo = this.def.ammo; this.reloadT = 0; this.attackCd = 0;
     this.superCharge = this.superCharge || 0;
@@ -32,8 +37,8 @@ class Fighter {
     this.burst = []; this.dash = null; this.inBush = false; this.flashT = 0;
     this.spawnShield = 1.2;
   }
-  canAttack() { return this.alive && this.attackCd <= 0 && !this.dash && this.burst.length === 0 && this.ammo >= 1; }
-  superReady() { return this.alive && this.superCharge >= 1 && !this.dash; }
+  canAttack() { return this.alive && this.attackCd <= 0 && !this.dash && this.burst.length === 0 && this.ammo >= 1 && !(this.stunT > 0); }
+  superReady() { return this.alive && this.superCharge >= 1 && !this.dash && !(this.stunT > 0); }
 }
 
 export class ArenaScene extends Phaser.Scene {
@@ -43,10 +48,12 @@ export class ArenaScene extends Phaser.Scene {
 
   create() {
     const cfg = this.cfg;
+    setArena(cfg.arena || 'classic');
+    this.mode = cfg.gameMode || 'duel'; // duel | duo | survival | core | tutorial
     if (!this.textures.exists('glow')) makeTextures(this);
     this.glowOn = cfg.glow !== false;
     this.now = 0; this.clock = cfg.time || MATCH.time; this.koToWin = cfg.koToWin || MATCH.koToWin;
-    this.pstats = { attacks: 0, supers: 0, deploys: 0, moved: 0 }; // what the human did (tutorial + quests)
+    this.pstats = { attacks: 0, supers: 0, deploys: 0, moved: 0, kos: 0 }; // what the human did (tutorial + quests)
     this.state = 'countdown'; this.countT = 3.6; this.lastCount = 4;
     this.slowT = 0; this.bullets = []; this.fx = []; this.ended = false; this.done = false; this.paused = false;
     this.score = [0, 0];
@@ -68,17 +75,37 @@ export class ArenaScene extends Phaser.Scene {
     // fighters
     const me = new Fighter(0, cfg.player.brawler, cfg.player.level, cfg.player.name);
     const foe = new Fighter(1, cfg.enemy.brawler, cfg.enemy.level, cfg.enemy.name);
-    me.brain = cfg.autopilot ? new BotBrain(cfg.autopilot) : null;
-    foe.brain = new BotBrain(cfg.enemy.style);
+    me.brain = cfg.autopilot ? new BotBrain(cfg.autopilot, cfg.player.brawler) : null;
+    me.skin = cfg.player.skin || null;
+    foe.brain = new BotBrain(cfg.enemy.style, cfg.enemy.brawler);
     this.fighters = [me, foe];
     this.player = me; this.enemy = foe;
+    if (this.mode === 'duo') { // Mirror Duo: each side gets a permanent clone teammate
+      me.spawnDy = -70; foe.spawnDy = -70;
+      for (const [t, m] of [[0, cfg.mate], [1, cfg.enemyMate]]) {
+        const f = new Fighter(t, m.brawler, m.level, m.name, 'mate');
+        f.spawnDy = 70; f.brain = new BotBrain(m.style, m.brawler); f.labelColor = t === 0 ? '#d7b8ff' : '#ffc6f0';
+        this.fighters.push(f);
+      }
+      for (const f of this.fighters) f.reset();
+      [this.mate, this.enemyMate] = this.fighters.slice(2);
+    }
+    if (this.mode === 'survival') { // no enemy hero: waves of clones instead
+      foe.alive = false; foe.respawnT = Infinity; foe.hp = 0;
+      this.wave = 0; this.waveT = 2.5; this.lives = 3; this.waveKills = 0;
+    }
+    if (this.mode === 'core') { this.objective = CORE; this.control = [0, 0]; this.coreG = this.add.graphics().setDepth(-4); }
     for (const f of this.fighters) this.makeFighterView(f);
+    this.healG = this.add.graphics().setDepth(2600); if (this.glowOn) this.healG.setBlendMode('ADD');
     this.recorder = cfg.record ? new StatsRecorder(cfg.player.brawler) : null;
 
     // clone cards: energy + hands (team 0 = me, team 1 = opponent)
     this.energy = [ENERGY.start, ENERGY.start];
-    this.hands = [(cfg.deck || []).map((c) => ({ ...c, cost: costOf(c) })), (cfg.enemyDeck || []).map((c) => ({ ...c, cost: costOf(c) }))];
-    this.waiting = [[], []];   // cards whose clone is on the field; they rejoin the hand when it leaves
+    // Clash Royale cycle: 4 cards in hand, the rest queue up; a played card goes to the back of the queue
+    const prep = (d) => (d || []).map((c) => ({ ...c, cost: costOf(c) }));
+    const d0 = prep(cfg.deck), d1 = prep(cfg.enemyDeck);
+    this.hands = [d0.slice(0, HAND_SIZE), d1.slice(0, HAND_SIZE)];
+    this.queue = [d0.slice(HAND_SIZE), d1.slice(HAND_SIZE)];
     this.oppDeployT = 6;       // opponent waits a bit before its first card
     this.deployed = [0, 0];
     this.halfG = this.add.graphics().setDepth(-6);
@@ -107,6 +134,7 @@ export class ArenaScene extends Phaser.Scene {
 
     this.hud = cfg.hud; this.controls = cfg.controls;
     this.hud.setNames(me.name, foe.name);
+    this.hud.setMode && this.hud.setMode(this);
     this.hud.setHand && this.hud.setHand(this);
     window.__doppel.scene = this;
   }
@@ -188,6 +216,7 @@ export class ArenaScene extends Phaser.Scene {
   inBush(x, y) { return BUSHES.some((b) => x > b.x + 6 && x < b.x + b.w - 6 && y > b.y + 6 && y < b.y + b.h - 6); }
   canSee(viewer, t) {
     if (!t.alive) return false;
+    if (t.invisT > 0 && viewer.team !== t.team) return false; // Phantom vanishes after a knockout
     if (!t.inBush || t.revealT > 0) return true;
     return Math.hypot(t.x - viewer.x, t.y - viewer.y) < 150;
   }
@@ -206,7 +235,11 @@ export class ArenaScene extends Phaser.Scene {
       const d = Math.hypot(o.x - f.x, o.y - f.y) - (o.kind === 'hero' ? 60 : 0);
       if (d < bd) { bd = d; best = o; }
     }
-    return best || (f.team === 0 ? this.enemy : this.player);
+    if (best) return best;
+    // nobody visible: head for the nearest living enemy (waves), else the enemy hero
+    let near = null; bd = 1e9;
+    for (const o of this.fighters) if (o.team !== f.team && o.alive && o.kind !== 'decoy') { const d = Math.hypot(o.x - f.x, o.y - f.y); if (d < bd) { bd = d; near = o; } }
+    return near || (f.team === 0 ? this.enemy : this.player);
   }
 
   // ---------- main loop ----------
@@ -236,7 +269,9 @@ export class ArenaScene extends Phaser.Scene {
 
     this.clock -= dt;
     for (let t = 0; t < 2; t++) this.energy[t] = Math.min(ENERGY.max, this.energy[t] + dt / ENERGY.every);
-    this.opponentCards(dt);
+    if (this.mode !== 'survival') this.opponentCards(dt);
+    if (this.mode === 'survival') this.updateWaves(dt);
+    if (this.mode === 'core') this.updateCore(dt);
     if (this.cfg.autoDeploy) this.autoDeploy(0);
     for (const ev of input.events) if (ev.type === 'deploy') this.tryDeploy(0, ev.slot, ev.screen ? this.screenToWorld(ev.screen) : null);
     this.updateFighters(dt, input, false);
@@ -246,9 +281,39 @@ export class ArenaScene extends Phaser.Scene {
     if (this.clock <= 0 && !this.ended) this.finish();
   }
 
+  // ---------- Survival: waves of enemy clones ----------
+  updateWaves(dt) {
+    const alive = this.fighters.some((f) => f.team === 1 && f.kind === 'wave' && f.alive);
+    if (alive || this.ended) return;
+    this.waveT -= dt;
+    if (this.waveT > 0) return;
+    this.wave++; this.waveT = 3;
+    this.hud.banner(`WAVE ${this.wave}`, 'bad');
+    const n = this.wave, count = Math.min(1 + Math.ceil(n / 2), 6), k = Math.min(1, 0.5 + n * 0.06);
+    for (let i = 0; i < count; i++) {
+      const c = POOL[(n * 5 + i * 7) % POOL.length];
+      const st = { ...c.style, acc: c.style.acc * k, dodge: c.style.dodge * k, lead: c.style.lead * k, fire: c.style.fire * (0.7 + 0.3 * k) };
+      const card = { ...c, level: Math.min(8, 1 + Math.floor((n - 1) / 2)), style: st };
+      const y = count === 1 ? 450 : 130 + i * (640 / (count - 1));
+      const f = this.deploy(1, card, 1150 - (i % 2) * 120, y, 'wave');
+      f.life = Infinity;
+    }
+  }
+  // ---------- Core Rush: hold the centre zone ----------
+  updateCore(dt) {
+    const n = [0, 0];
+    for (const f of this.fighters) if (f.alive && f.kind !== 'decoy' && !(f.dropT > 0) && Math.hypot(f.x - CORE.x, f.y - CORE.y) < CORE.r) n[f.team]++;
+    this.coreHold = n[0] && !n[1] ? 0 : n[1] && !n[0] ? 1 : n[0] ? -1 : null; // -1 = contested
+    if (this.coreHold === 0 || this.coreHold === 1) {
+      const t = this.coreHold;
+      this.control[t] = Math.min(100, this.control[t] + (2.4 + 0.9 * (n[t] - 1)) * dt);
+      if (this.control[t] >= 100 && !this.ended) { this.ended = true; this.state = 'over'; setTimeout(() => this.finish(true), 700); }
+    }
+  }
+
   updateFighters(dt, input, frozen) {
     for (const f of [...this.fighters]) {
-      if (f.kind === 'clone') {
+      if (isTemp(f)) {
         if (f.alive && !frozen) f.life -= dt;
         if (f.alive && f.life <= 0) { this.despawn(f, 'expired'); continue; }
         if (!f.alive) continue;
@@ -257,21 +322,25 @@ export class ArenaScene extends Phaser.Scene {
       if (!f.alive) {
         f.respawnT -= dt;
         if (f === this.player) this.hud.respawn(Math.max(0, f.respawnT));
-        if (f.respawnT <= 0 && !this.ended) { f.reset(); this.smoke.explode(10, f.x, f.y); if (f === this.player) this.hud.respawn(null); }
+        if (f.respawnT <= 0 && !this.ended && f.respawnT > -1e8) { f.reset(); this.smoke.explode(10, f.x, f.y); if (f === this.player) this.hud.respawn(null); }
         continue;
       }
       // regen, reload, cooldowns
-      f.attackCd -= dt; f.revealT -= dt; f.flashT -= dt; f.spawnShield -= dt;
+      f.attackCd -= dt; f.revealT -= dt; f.flashT -= dt; f.spawnShield -= dt; f.invisT -= dt;
+      if (f.shieldT > 0 && (f.shieldT -= dt) <= 0) f.shield = 0;
+      if (f.def.heal && !frozen) this.healAura(f, dt);
       if (f.ammo < f.def.ammo) { f.reloadT += dt; if (f.reloadT >= f.def.reload) { f.reloadT = 0; f.ammo++; } }
       if (this.now - f.lastDmgT > 3 && this.now - f.lastAtkT > 3 && f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + f.maxHp * 0.1 * dt);
 
       // controller
       const isHuman = f === this.player && !f.brain;
       let cmd;
-      if (isHuman) cmd = this.humanCmd(f, input);
+      if (f.kind === 'decoy') cmd = { mx: 0, my: 0 };
+      else if (isHuman) cmd = this.humanCmd(f, input);
       else if (this.cfg.passiveEnemy && this.cfg.passiveEnemy() && f.team === 1) cmd = { mx: 0, my: 0 }; // tutorial: enemy waits
       else cmd = f.brain.think(dt, f, this.foeFor(f), this);
       if (frozen) cmd = { mx: 0, my: 0 };
+      if (f.stunT > 0) { f.stunT -= dt; cmd = { mx: 0, my: 0 }; } // stunned: can't move or shoot
 
       // movement
       if (f.dash) {
@@ -392,6 +461,12 @@ export class ArenaScene extends Phaser.Scene {
           dead = true;
           this.damage(t, b.dmg, b.owner, Math.atan2(b.vy, b.vx));
           this.chargeSuper(b.owner, b.owner.def.superCharge);
+          const ch = b.owner.def.attack.chain;
+          if (ch) { // Volt: the bolt jumps to the nearest other enemy
+            let n2 = null, nd = ch.range;
+            for (const o of this.fighters) if (o !== t && o.team !== b.owner.team && o.alive) { const d = Math.hypot(o.x - t.x, o.y - t.y); if (d < nd) { nd = d; n2 = o; } }
+            if (n2) { this.zap(t.x, t.y, n2.x, n2.y); this.damage(n2, b.dmg * ch.mult, b.owner, Math.atan2(n2.y - t.y, n2.x - t.x)); }
+          }
           if (b.owner === this.player && this.recorder) this.recorder.onHit(b.attackId);
           this.sparks.explode(8, b.x, b.y);
         }
@@ -408,6 +483,7 @@ export class ArenaScene extends Phaser.Scene {
   damage(t, amount, src, angle, opts = {}) {
     if (!t.alive || this.state === 'over') return;
     if (t.spawnShield > 0) amount *= 0.25;
+    if (t.shield > 0) { const a = Math.min(t.shield, amount); t.shield -= a; amount -= a; if (amount <= 0) { t.flashT = 0.05; this.sparks.explode(3, t.x, t.y); return; } }
     amount = Math.round(amount);
     t.hp -= amount; t.lastDmgT = this.now; t.revealT = Math.max(t.revealT, 0.6); t.flashT = 0.09;
     if (angle != null) { const kb = opts.kb || 90; t.vx += Math.cos(angle) * kb; t.vy += Math.sin(angle) * kb; }
@@ -417,15 +493,24 @@ export class ArenaScene extends Phaser.Scene {
     if (t.hp <= 0) this.knockout(t, src);
   }
   knockout(t, src) {
-    if (t.kind === 'clone') { // clones are not worth a KO, only Super charge
+    if (src === this.player && t.kind !== 'decoy') this.pstats.kos++;
+    if (src.def.invisAfterKO && t.kind !== 'decoy') { src.invisT = src.def.invisAfterKO; this.smoke.explode(10, src.x, src.y); }
+    if (isTemp(t)) { // clones / waves / decoys are not worth a KO, only Super charge
       const hero = src.team === 0 ? this.player : this.enemy;
-      this.chargeSuper(hero, 0.5);
+      if (t.kind !== 'decoy') this.chargeSuper(hero, 0.5);
+      if (t.kind === 'wave') this.waveKills++;
       this.despawn(t, 'ko');
       return;
     }
+    if (this.mode === 'survival' && t === this.player) {
+      this.lives--;
+      this.hud.score([this.wave - 1, this.lives]);
+      if (this.lives <= 0) { t.alive = false; t.hp = 0; t.respawnT = Infinity; sfx.ko(); this.fire.explode(26, t.x, t.y); this.slowT = 0.7; this.finishSoon(); return; }
+    }
+    const scores = this.mode === 'duel' || this.mode === 'duo' || this.mode === 'tutorial';
     t.alive = false; t.hp = 0; t.respawnT = MATCH.respawn; t.dash = null; t.burst = [];
-    src.kos++; this.score[src.team]++;
-    this.hud.score(this.score);
+    src.kos++;
+    if (scores) { this.score[src.team]++; this.hud.score(this.score); }
     sfx.ko();
     this.fire.explode(26, t.x, t.y); this.smoke.explode(16, t.x, t.y); this.sparks.explode(20, t.x, t.y);
     this.cameras.main.shake(280, 0.014);
@@ -434,7 +519,7 @@ export class ArenaScene extends Phaser.Scene {
     this.tweens.add({ targets: cam, zoom: z * 1.12, duration: 160, yoyo: true, ease: 'Sine.easeOut' });
     this.hud.banner(src.team === 0 ? 'KNOCKOUT!' : 'KNOCKED OUT', src.team === 0 ? 'good' : 'bad');
     // remove bullets from the dead
-    if (this.score[src.team] >= this.koToWin) this.finishSoon();
+    if (scores && this.score[src.team] >= this.koToWin) this.finishSoon();
   }
   finishSoon() { this.ended = true; this.state = 'over'; setTimeout(() => this.finish(true), 900); }
 
@@ -453,6 +538,21 @@ export class ArenaScene extends Phaser.Scene {
       this.fx.push({ kind: 'grenade', t: 0, T: S.fuse, sx: f.x, sy: f.y, tx, ty, spr, sh, owner: f, S });
     } else if (S.kind === 'beam') {
       this.fx.push({ kind: 'beam', t: 0, T: S.windup, owner: f, a: angle, S, fired: false });
+    } else if (S.kind === 'stun') { // Volt: field lands at the target and freezes enemies inside
+      const d = clamp(dist, 60, S.range);
+      const tx = clamp(f.x + Math.cos(angle) * d, 10, ARENA.w - 10), ty = clamp(f.y + Math.sin(angle) * d, 10, ARENA.h - 10);
+      this.fx.push({ kind: 'stun', t: 0, T: S.fuse, tx, ty, owner: f, S, g: this.add.graphics().setDepth(4250).setBlendMode(this.glowOn ? 'ADD' : 'NORMAL') });
+    } else if (S.kind === 'blink') { // Phantom: leave a decoy, teleport forward
+      const dec = new Fighter(f.team, f.def.id, f.level, f.name, 'decoy');
+      dec.x = f.x; dec.y = f.y; dec.aim = f.aim; dec.maxHp = dec.hp = Math.round(S.decoyHp * f.dmgMult); dec.life = S.decoyLife; dec.labelColor = f.labelColor; dec.skin = f.skin;
+      this.fighters.push(dec); this.makeFighterView(dec);
+      let bx = f.x, by = f.y;
+      for (let d = 20; d <= S.range; d += 20) { const nx = f.x + Math.cos(angle) * d, ny = f.y + Math.sin(angle) * d; if (this.blockedAt(nx, ny, f.r)) break; bx = nx; by = ny; }
+      this.smoke.explode(14, f.x, f.y); this.sparks.explode(10, f.x, f.y);
+      f.x = bx; f.y = by; f.vx = f.vy = 0;
+      this.sparks.explode(14, bx, by); this.ringFx(bx, by, 70, 0xb36bff);
+    } else if (S.kind === 'shield') { // Medic: bubble on every ally
+      for (const o of this.fighters) if (o.team === f.team && o.alive && o.kind !== 'decoy') { o.shield = S.amount * f.dmgMult; o.shieldT = S.time; this.ringFx(o.x, o.y, 60, 0x7dff5a); }
     } else {
       f.dash = { t: S.time, a: angle, v: S.range / S.time };
       this.smoke.explode(8, f.x, f.y);
@@ -495,6 +595,19 @@ export class ArenaScene extends Phaser.Scene {
           this.cameras.main.shake(260, 0.013); sfx.explode();
           for (const foe of this.enemiesOf(e.owner)) if (Math.hypot(foe.x - e.tx, foe.y - e.ty) < e.S.radius + foe.r) this.damage(foe, e.S.dmg * e.owner.dmgMult, e.owner, Math.atan2(foe.y - e.ty, foe.x - e.tx), { kb: 300, big: true });
         }
+      } else if (e.kind === 'stun') {
+        const g = e.g; g.clear();
+        if (!e.landed) {
+          g.lineStyle(3, 0x29e3ff, 0.3 + 0.5 * p); g.strokeCircle(e.tx, e.ty, e.S.radius * (0.4 + 0.6 * p));
+          if (p >= 1) {
+            e.landed = true; e.t = 0; e.T = e.S.stun;
+            this.ringFx(e.tx, e.ty, e.S.radius, 0x29e3ff); this.sparks.explode(20, e.tx, e.ty); sfx.explode(); this.cameras.main.shake(160, 0.008);
+            for (const foe of this.enemiesOf(e.owner)) if (Math.hypot(foe.x - e.tx, foe.y - e.ty) < e.S.radius + foe.r) { this.damage(foe, e.S.dmg * e.owner.dmgMult, e.owner, null); foe.stunT = e.S.stun; }
+          }
+        } else {
+          for (const [w, a] of [[14, 0.15], [4, 0.6]]) { g.lineStyle(w, 0x29e3ff, a * (1 - p)); g.strokeCircle(e.tx, e.ty, e.S.radius); }
+          if (p >= 1) { g.destroy(); this.fx.splice(i, 1); }
+        }
       } else if (e.kind === 'beam') {
         const f = e.owner;
         if (!f.alive) { this.fx.splice(i, 1); continue; }
@@ -531,8 +644,9 @@ export class ArenaScene extends Phaser.Scene {
     if (!ownHalf || p.x < 0 || p.y < 0 || p.x > ARENA.w || p.y > ARENA.h) { if (team === 0) this.hud.toast('Drop clones in your half'); return false; }
     const spot = this.freeSpot(team, p.x, p.y);
     this.energy[team] -= card.cost;
-    hand.splice(slot, 1);
-    this.waiting[team].push(card);
+    // Clash Royale cycle: played card to the back of the queue, the next card takes its slot
+    this.queue[team].push(card);
+    hand[slot] = this.queue[team].shift();
     this.deploy(team, card, spot.x, spot.y);
     if (team === 0) { this.pstats.deploys++; this.hud.setHand(this); }
     return true;
@@ -545,13 +659,13 @@ export class ArenaScene extends Phaser.Scene {
     }
     return { ...SPAWNS[team] };
   }
-  deploy(team, card, x, y) {
+  deploy(team, card, x, y, kind = 'clone') {
     const self = card.owner === 'self';
-    const f = new Fighter(team, card.brawler, card.level, self ? `${card.short}'s clone` : (card.short || card.name), 'clone');
+    const f = new Fighter(team, card.brawler, card.level, self ? `${card.short}'s clone` : (card.short || card.name), kind, RARITY_MULT[rarityOf(card)] || 1);
     if (self) f.labelColor = team === 0 ? '#d7b8ff' : '#ffc6f0'; // my own clone: different tint from me
     f.x = x; f.y = y; f.aim = team === 0 ? 0 : Math.PI;
     f.life = CLONE_LIFE; f.dropT = 0.38; f.card = card; f.spawnShield = 0.8;
-    f.brain = new BotBrain(card.style);
+    f.brain = new BotBrain(card.style, card.brawler);
     this.fighters.push(f);
     this.makeFighterView(f);
     this.deployed[team]++;
@@ -575,23 +689,20 @@ export class ArenaScene extends Phaser.Scene {
     const v = f.view;
     for (const k of ['ring', 'shadow', 'glow', 'body', 'bars', 'label']) if (v[k]) v[k].destroy();
     this.fighters.splice(this.fighters.indexOf(f), 1);
-    // the card cycles back to the end of the hand
-    const w = this.waiting[f.team], i = w.indexOf(f.card);
-    if (i >= 0) { w.splice(i, 1); this.hands[f.team].push(f.card); }
-    if (f.team === 0) this.hud.setHand(this);
+
   }
   // Opponent card AI: deploy when it has the energy and is losing a fight or pushing.
   opponentCards(dt) {
     this.oppDeployT -= dt;
     if (this.oppDeployT > 0) return;
     const hand = this.hands[1];
-    if (!hand.length) return;
+    if (!hand.length || this.mode === 'tutorial') return;
     const me = this.enemy, P = this.player;
     const afford = hand.map((c, i) => [c, i]).filter(([c]) => c.cost <= this.energy[1]);
     if (!afford.length) return;
     const dist = Math.hypot(P.x - me.x, P.y - me.y);
     const losing = me.alive && P.alive && dist < 600 && me.hp / me.maxHp < 0.6;
-    const pushing = me.alive && me.x < ARENA.w * 0.6;
+    const pushing = me.alive && (me.x < ARENA.w * 0.6 || (this.mode === 'core' && Math.hypot(me.x - CORE.x, me.y - CORE.y) < CORE.r * 2));
     const threatened = this.fighters.some((f) => f.team === 0 && f.alive && f.x > ARENA.w / 2);
     const full = this.energy[1] >= ENERGY.max - 0.5;
     if (!(losing || pushing || threatened || full)) return;
@@ -605,15 +716,34 @@ export class ArenaScene extends Phaser.Scene {
     if (i >= 0 && Math.random() < 0.02) this.tryDeploy(team, i, null);
   }
 
+  healAura(f, dt) {
+    const H = f.def.heal;
+    for (const o of this.fighters) {
+      if (o === f || o.team !== f.team || !o.alive || o.kind === 'decoy' || o.hp >= o.maxHp) continue;
+      if (Math.hypot(o.x - f.x, o.y - f.y) > H.radius) continue;
+      o.hp = Math.min(o.maxHp, o.hp + H.perSec * f.dmgMult * dt);
+      (this.healLinks || (this.healLinks = [])).push([f.x, f.y, o.x, o.y]);
+    }
+  }
+  zap(x1, y1, x2, y2) {
+    const g = this.add.graphics().setDepth(4350); if (this.glowOn) g.setBlendMode('ADD');
+    const pts = [[x1, y1]]; for (let k = 1; k < 6; k++) pts.push([x1 + (x2 - x1) * k / 6 + (Math.random() - 0.5) * 26, y1 + (y2 - y1) * k / 6 + (Math.random() - 0.5) * 26]); pts.push([x2, y2]);
+    for (const [w, c, a] of [[9, 0x29e3ff, 0.35], [3, 0xffffff, 1]]) { g.lineStyle(w, c, a); g.beginPath(); g.moveTo(...pts[0]); for (const p of pts.slice(1)) g.lineTo(...p); g.strokePath(); }
+    this.tweens.add({ targets: g, alpha: 0, duration: 180, onComplete: () => g.destroy() });
+  }
+
   finish(fromSoon) {
     if (this.done) return;
     this.done = true; this.ended = true; this.state = 'over';
-    const [a, b] = this.score;
-    const result = a > b ? 'win' : a < b ? 'loss' : 'draw';
+    let [a, b] = this.score;
+    if (this.mode === 'core') { a = Math.round(this.control[0]); b = Math.round(this.control[1]); }
+    let result = a > b ? 'win' : a < b ? 'loss' : 'draw';
+    if (this.mode === 'survival') { a = Math.max(0, this.wave - 1); b = 0; result = a >= 1 ? 'win' : 'loss'; }
     this.hud.banner(result === 'win' ? 'VICTORY!' : result === 'loss' ? 'DEFEAT' : 'DRAW', result === 'win' ? 'good' : result === 'loss' ? 'bad' : '');
     result === 'win' ? sfx.win() : sfx.lose();
     const stats = this.recorder ? this.recorder.finish() : null;
-    setTimeout(() => this.cfg.onEnd({ result, score: [a, b], stats, playerKOs: a, raw: this.recorder }), fromSoon ? 1400 : 1800);
+    const out = { result, score: [a, b], stats, playerKOs: this.player.kos, raw: this.recorder, mode: this.mode, pstats: { ...this.pstats }, waves: this.mode === 'survival' ? a : 0 };
+    setTimeout(() => this.cfg.onEnd(out), fromSoon ? 1400 : 1800);
   }
 
   popNumber(x, y, n, color, big) {
@@ -630,7 +760,8 @@ export class ArenaScene extends Phaser.Scene {
       const v = f.view;
       const seen = this.teamSees(0, f);
       const vis = f.alive;
-      const alpha = !vis ? 0 : seen ? (f.inBush ? (f.team === 0 ? 0.6 : 0.85) : 1) : 0;
+      let alpha = !vis ? 0 : seen ? (f.inBush ? (f.team === 0 ? 0.6 : 0.85) : 1) : 0;
+      if (f.invisT > 0 && f.team === 0 && alpha) alpha = 0.35;
       const drop = f.dropT > 0 ? -260 * (f.dropT / 0.38) ** 2 : 0; // falling in from above
       f.recoil = Math.max(0, (f.recoil || 0) - 0.12);
       const rk = f.recoil * 7, bx = f.x - Math.cos(f.aim) * rk, by = f.y + drop - Math.sin(f.aim) * rk;
@@ -642,7 +773,10 @@ export class ArenaScene extends Phaser.Scene {
       const sc = f.baseScale * (f.kind === 'clone' ? 0.9 : 1) * (1 + (drop ? 0.6 * f.dropT / 0.38 : 0));
       const bob = sp > 40 ? Math.sin(this.now * 16) * 0.07 : Math.sin(this.now * 3) * 0.015; // squash-and-bob walk
       v.body.setScale(sc * (1 + bob), sc * (1 - bob));
-      if (f.flashT > 0) v.body.setTintFill(0xffffff); else v.body.clearTint();
+      if (f.flashT > 0) v.body.setTintFill(0xffffff);
+      else if (f.stunT > 0) v.body.setTint(0x7fd9ff);
+      else if (f.skin) v.body.setTint(f.skin.tint); else v.body.clearTint();
+      if (v.glow && f.skin && !v.skinned) { v.glow.setTint(f.skin.glow); v.skinned = true; }
       if (v.glow) v.glow.setPosition(bx, by).setRotation(f.aim).setScale(sc * 1.16 * (1 + bob), sc * 1.16 * (1 - bob)).setAlpha(alpha * (0.42 + 0.12 * Math.sin(this.now * 4))).setDepth(f.y + 0.8 + (drop ? 3000 : 0));
       v.label.setPosition(f.x, f.y - f.r - 20 + drop).setAlpha(alpha > 0 ? 1 : 0);
       const g = v.bars; g.clear();
@@ -650,7 +784,9 @@ export class ArenaScene extends Phaser.Scene {
         const w = f.kind === 'clone' ? 54 : 64, x = f.x - w / 2, y = f.y - f.r - 16 + drop;
         g.fillStyle(0x14142a, 1); g.fillRoundedRect(x - 2, y - 2, w + 4, 11, 4);
         g.fillStyle(f.team === 0 ? 0x4cd964 : 0xff4d5e, 1); g.fillRoundedRect(x, y, Math.max(2, w * f.hp / f.maxHp), 7, 3);
-        if (f.kind === 'clone') { // time left on the field
+        if (f.shield > 0) { g.lineStyle(3, 0x7dff5a, 0.8); g.strokeCircle(f.x, f.y + drop, f.r + 14); g.fillStyle(0x7dff5a, 0.12); g.fillCircle(f.x, f.y + drop, f.r + 14); }
+        if (f.stunT > 0) for (let k = 0; k < 3; k++) { const a2 = this.now * 6 + k * 2.1; g.fillStyle(0x29e3ff, 1); g.fillCircle(f.x + Math.cos(a2) * 16, f.y - f.r - 26 + Math.sin(a2) * 5, 3); }
+        if (isTemp(f) && f.life < 1e6) { // time left on the field
           g.fillStyle(0x14142a, 0.8); g.fillRect(x, y + 9, w, 4);
           g.fillStyle(0xffffff, 0.9); g.fillRect(x, y + 9, w * Math.min(1, Math.max(0, f.life) / CLONE_LIFE), 4);
         }
@@ -673,6 +809,17 @@ export class ArenaScene extends Phaser.Scene {
     // aim indicator
     const g = this.aimG; g.clear();
     const aim = this.controls.aim;
+    // medic heal beams
+    this.healG.clear();
+    if (this.healLinks) { for (const [x1, y1, x2, y2] of this.healLinks) { this.healG.lineStyle(5, 0x7dff5a, 0.25); this.healG.lineBetween(x1, y1, x2, y2); this.healG.lineStyle(2, 0xd4ffb0, 0.7); this.healG.lineBetween(x1, y1, x2, y2); } this.healLinks = []; }
+    // Core Rush zone
+    if (this.coreG) {
+      const g2 = this.coreG, h = this.coreHold, col = h === 0 ? 0x29e3ff : h === 1 ? 0xff3d8b : h === -1 ? 0xffd23f : 0xffffff;
+      g2.clear(); g2.fillStyle(col, 0.1 + 0.05 * Math.sin(this.now * 4)); g2.fillCircle(CORE.x, CORE.y, CORE.r);
+      for (const [w, a] of [[16, 0.15], [6, 0.4], [2, 1]]) { g2.lineStyle(w, col, a); g2.strokeCircle(CORE.x, CORE.y, CORE.r); }
+      const pc = this.control; g2.lineStyle(7, 0x29e3ff, 1); g2.beginPath(); g2.arc(CORE.x, CORE.y, CORE.r + 12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pc[0] / 100); g2.strokePath();
+      g2.lineStyle(7, 0xff3d8b, 1); g2.beginPath(); g2.arc(CORE.x, CORE.y, CORE.r + 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pc[1] / 100); g2.strokePath();
+    }
     if (this.scanBand) { this.scanBand.tilePositionY = -this.now * 40; this.grid.setAlpha(0.09 + 0.04 * Math.sin(this.now * 1.5)); }
     // my half lights up while a card is being dragged
     this.halfG.clear();

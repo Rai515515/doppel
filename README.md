@@ -1,4 +1,4 @@
-# Doppel — v3a: neon sci-fi look
+# Doppel — v3b: 6 brawlers, 4 modes, progression
 
 A 1v1 top-down arena shooter in which every player has an AI **clone** that learns how they play. You can fight your own clone, or share a link so friends can fight it.
 

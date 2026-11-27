@@ -288,3 +288,42 @@ body.lefty #quit { left: auto; right: max(10px, env(safe-area-inset-right)); }
 #welcome .wbox { max-width: 460px; text-align: center; display: flex; flex-direction: column; gap: 14px; padding: 18px; font-size: 17px; }
 #welcome img { width: 280px; margin: 0 auto; filter: drop-shadow(0 0 14px rgba(41,227,255,.5)); }
 @media (max-height: 420px) { .setgrid { gap: 6px 14px; font-size: 15px; margin-top: 4px; } img.logo { width: 220px; } }
+
+/* ---------- v3b ---------- */
+.gem { display: inline-block; width: 14px; height: 14px; transform: rotate(45deg); background: linear-gradient(135deg, #9ff3ff, #b36bff); box-shadow: 0 0 8px #b36bff; vertical-align: -1px; margin: 0 3px; }
+.modes { display: flex; gap: 4px; background: rgba(5,6,15,.7); border: 2px solid rgba(41,227,255,.3); border-radius: 12px; padding: 3px; }
+.modes button { flex: 1; padding: 6px 2px; border-radius: 9px; font-size: 13px; background: transparent; }
+.modes button.on { background: linear-gradient(#3ff0ff, #0d8bd8); color: #05060f; box-shadow: 0 0 10px rgba(41,227,255,.6); }
+.row3 { display: flex; gap: 6px; } .row3 .btn { flex: 1; font-size: 14px; padding: 8px 4px; white-space: nowrap; }
+.row3 .btn .ic { width: 18px; height: 18px; vertical-align: -4px; }
+#h-qdot:not(:empty) { display: inline-block; min-width: 18px; padding: 0 4px; border-radius: 9px; background: #ff3d8b; font-size: 11px; }
+.home-actions { min-width: 300px; max-width: 380px; }
+/* next card preview */
+.hcard.next { transform: scale(.72); transform-origin: bottom right; opacity: .8; margin-right: -8px; pointer-events: none; }
+.hcard.next::after { content: 'NEXT'; position: absolute; top: -16px; left: 0; right: 0; text-align: center; font-size: 11px; color: #9ff3ff; z-index: 5; }
+.deckslots { flex-wrap: wrap; }
+.deckslots .ccard, .deckslots .empty { width: 92px; } .deckslots .empty { height: 104px; }
+.deckslots .ccard img { width: 44px; } .deckslots .ccard .badges { display: none; }
+/* quests */
+.qlist { display: flex; flex-direction: column; gap: 10px; max-width: 560px; margin: 14px auto; }
+.quest { display: flex; align-items: center; gap: 12px; background: rgba(8,10,28,.85); border: 2px solid rgba(41,227,255,.3); border-radius: 14px; padding: 10px 14px; }
+.quest.done { border-color: #7dff5a; box-shadow: 0 0 14px rgba(125,255,90,.3); }
+.quest img { width: 40px; } .quest .qt { flex: 1; } .quest .qt div:first-child { font-size: 17px; }
+.quest .bar { height: 8px; background: rgba(255,255,255,.12); border-radius: 4px; margin-top: 5px; overflow: hidden; } .quest .bar i { display: block; height: 100%; background: linear-gradient(90deg, #29e3ff, #7dff5a); }
+.quest .rw { font-size: 13px; text-align: right; white-space: nowrap; }
+/* trophy road */
+.roadwrap { overflow-x: auto; padding: 18px 10px 10px; }
+.roadtrack { display: flex; gap: 10px; align-items: stretch; min-width: max-content; position: relative; }
+.mile { width: 112px; background: rgba(8,10,28,.85); border: 2px solid rgba(255,255,255,.15); border-radius: 14px; padding: 8px; text-align: center; display: flex; flex-direction: column; gap: 4px; align-items: center; font-size: 13px; }
+.mile .at { font-size: 18px; color: #ffd23f; } .mile img { width: 44px; height: 44px; object-fit: contain; }
+.mile.got { border-color: #7dff5a; box-shadow: 0 0 12px rgba(125,255,90,.35); } .mile.got .st { color: #7dff5a; }
+.mile.next { border-color: #ffd23f; box-shadow: 0 0 14px rgba(255,210,63,.45); }
+.mile.locked { opacity: .55; }
+.mile .sw { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fff; }
+/* skins on brawler cards */
+.skins { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.skins button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); position: relative; }
+.skins button.on { border-color: #ffd23f; box-shadow: 0 0 10px #ffd23f; }
+.skins button.lockd::after { content: attr(data-cost); position: absolute; bottom: -14px; left: -6px; right: -6px; font-size: 10px; color: #b9a6ff; }
+.cards { flex-wrap: wrap; } .card { width: 170px; } .card img { width: 80px; }
+@media (max-height: 420px) { .card { width: 150px; padding: 6px; } .card img { width: 64px; } .card .ds { font-size: 11px; } img.logo { width: 190px; } .home-actions { gap: 6px; } .btn.big { padding: 8px 14px; } }

@@ -5,7 +5,8 @@ import { ArenaScene } from './game.js';
 import { makeTextures } from './textures.js';
 import { Controls } from './input.js';
 import { unlockAudio, sfx, setMuted, isMuted, setSfx, setMusic, musicPlaying } from './audio.js';
-import { POOL, FOUNDERS, traitsOf, costOf, allCards, selfCard, friendCard, capture, scaleSkill, MAX_CARD_LEVEL, rarityOf } from './cards.js';
+import { POOL, FOUNDERS, ROOKIES, traitsOf, costOf, allCards, selfCard, friendCard, capture, scaleSkill, MAX_CARD_LEVEL, rarityOf, DECK_SIZE } from './cards.js';
+import { ROAD, SKINS, rewardText, claimRoad, ensureQuests, progressQuests, questDef, equippedSkin, skinById } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
 const profile = loadProfile();
@@ -47,6 +48,12 @@ window.addEventListener('orientationchange', () => setTimeout(fit, 250));
 
 // ---------- HUD ----------
 const hud = {
+  setMode(sc) {
+    this._cc = null;
+    if (sc.mode === 'survival') { $('#nm-blue').textContent = 'Waves cleared'; $('#nm-red').textContent = 'Lives'; this.score([0, sc.lives]); }
+    if (sc.mode === 'core') { $('#nm-blue').textContent = sc.player.name + ' · control'; $('#nm-red').textContent = sc.enemy.name + ' · control'; }
+    if (sc.mode === 'duo') { $('#nm-blue').textContent = sc.player.name + ' + clone'; $('#nm-red').textContent = sc.enemy.name + ' + clone'; }
+  },
   setNames(a, b) { this.respawn(null); $('#banner').className = ''; $('#nm-blue').textContent = a; $('#nm-red').textContent = b; $('#sc-blue').textContent = 0; $('#sc-red').textContent = 0; },
   banner(text, cls) {
     const el = $('#banner'); el.className = ''; void el.offsetWidth; el.textContent = text; el.className = 'show ' + (cls || '');
@@ -60,18 +67,14 @@ const hud = {
   // the hand of clone cards at the bottom middle
   setHand(sc) {
     const box = $('#hand'); box.innerHTML = '';
+    const nx = sc.queue[0][0];
+    if (nx) { const el = document.createElement('div'); el.className = 'hcard next b-' + nx.brawler + ' r-' + rarityOf(nx); el.innerHTML = `<div class="cost">${nx.cost}</div><img src="${portraits[nx.brawler]}" alt=""><div class="cn">${esc(nx.short || nx.name)}</div>`; box.appendChild(el); }
     sc.hands[0].forEach((c, i) => {
       const el = document.createElement('div');
       el.className = 'hcard b-' + c.brawler + ' r-' + rarityOf(c); el.dataset.slot = i; el.dataset.cost = c.cost;
       el.innerHTML = `<div class="cost">${c.cost}</div><img src="${portraits[c.brawler]}" alt=""><div class="cn">${esc(c.short || c.name)}</div>`;
       box.appendChild(el);
     });
-    for (const c of sc.waiting[0]) {
-      const el = document.createElement('div');
-      el.className = 'hcard waiting b-' + c.brawler + ' r-' + rarityOf(c);
-      el.innerHTML = `<div class="cost">${c.cost}</div><img src="${portraits[c.brawler]}" alt=""><div class="cn">on field</div>`;
-      box.appendChild(el);
-    }
     this._e = -1;
   },
   tick(sc) {
@@ -84,7 +87,9 @@ const hud = {
       for (const el of document.querySelectorAll('.hcard[data-slot]')) el.classList.toggle('poor', +el.dataset.cost > e);
     }
     const t = Math.max(0, Math.ceil(sc.clock));
-    const s = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    let s = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    if (sc.mode === 'survival') s = `Wave ${Math.max(1, sc.wave)}`;
+    if (sc.mode === 'core') { const c = sc.control.map(Math.floor); if (c.join() !== this._cc) { this._cc = c.join(); $('#sc-blue').textContent = c[0] + '%'; $('#sc-red').textContent = c[1] + '%'; } }
     if (s !== this._t) { this._t = s; const el = $('#timer'); el.textContent = s; el.classList.toggle('low', t <= 15); }
     const c = Math.round(sc.player.superCharge * 100);
     if (c !== this._c) { this._c = c; const b = $('#superbtn'); b.style.setProperty('--c', c); b.classList.toggle('ready', c >= 100); }
@@ -141,19 +146,19 @@ const cards = () => allCards(profile, cloneStyle);
 function deckCards() {
   const all = cards();
   const d = (profile.deck || []).map((id) => all.find((c) => c.id === id)).filter(Boolean);
-  return d.length ? d : [all[0], ...FOUNDERS].slice(0, 4);
+  return d.length ? d.slice(0, DECK_SIZE) : [all[0], ...FOUNDERS, ...ROOKIES].slice(0, DECK_SIZE);
 }
 function renderDeck() {
   const all = cards(), deck = deckCards();
   const avg = deck.reduce((a, c) => a + costOf(c), 0) / Math.max(1, deck.length);
-  $('#deck-info').textContent = `${deck.length}/4 · avg cost ${avg.toFixed(1)}`;
-  $('#deckslots').innerHTML = [0, 1, 2, 3].map((i) => deck[i] ? cardHTML(deck[i], { indeck: true }) : '<div class="empty">empty</div>').join('');
+  $('#deck-info').textContent = `${deck.length}/${DECK_SIZE} · avg cost ${avg.toFixed(1)}`;
+  $('#deckslots').innerHTML = [...Array(DECK_SIZE).keys()].map((i) => deck[i] ? cardHTML(deck[i], { indeck: true }) : '<div class="empty">empty</div>').join('');
   const ids = deck.map((c) => c.id);
   $('#deckpool').innerHTML = all.map((c) => cardHTML(c, { indeck: ids.includes(c.id) })).join('');
   for (const el of document.querySelectorAll('#deck .ccard')) el.onclick = () => {
     const id = el.dataset.id, d = deckCards().map((c) => c.id);
     if (d.includes(id)) { if (d.length <= 1) { toast('Keep at least 1 card'); return; } profile.deck = d.filter((x) => x !== id); }
-    else if (d.length >= 4) { toast('Deck full — tap a card in your deck to remove it'); return; }
+    else if (d.length >= DECK_SIZE) { toast('Deck full — tap a card in your deck to remove it'); return; }
     else profile.deck = [...d, id];
     sfx.card(); save(); renderDeck();
   };
@@ -166,6 +171,27 @@ function renderCollection() {
   show('collection');
 }
 
+function renderQuests() {
+  const q = ensureQuests(profile);
+  document.querySelectorAll('.s-coins').forEach((e) => (e.textContent = profile.coins));
+  document.querySelectorAll('.s-shards').forEach((e) => (e.textContent = profile.shards || 0));
+  $('#q-reset').textContent = 'new quests at midnight';
+  $('#qlist').innerHTML = q.list.map((it) => { const d = questDef(it.id);
+    return `<div class="quest${it.done ? ' done' : ''}" data-q="${it.id}"><img src="assets/ic_quest.png" alt=""><div class="qt"><div>${d.text}</div><div class="bar"><i style="width:${(100 * it.progress / d.goal).toFixed(0)}%"></i></div></div>
+      <div class="rw">${it.done ? '✔ done' : `${it.progress}/${d.goal}`}<br>+${d.coins} <img class="ic" style="width:16px;vertical-align:-3px" src="assets/ic_coin.png" alt=""> +${d.shards} <i class="gem"></i></div></div>`; }).join('');
+  show('quests');
+}
+function renderRoad() {
+  $('#road-info').textContent = `${profile.trophies} trophies`;
+  const next = ROAD.find((m) => !profile.roadClaimed.includes(m.at));
+  $('#roadtrack').innerHTML = ROAD.map((m) => {
+    const got = profile.roadClaimed.includes(m.at);
+    const icon = m.brawler ? `<img src="${portraits[m.brawler]}" alt="">` : m.skin ? `<div class="sw" style="background:radial-gradient(#${skinById(m.skin).glow.toString(16).padStart(6, '0')}, #05060f)"></div>` : m.coins ? '<img src="assets/ic_coin.png" alt="">' : '<i class="gem" style="width:26px;height:26px;margin:8px"></i>';
+    return `<div class="mile ${got ? 'got' : next === m ? 'next' : 'locked'}" data-at="${m.at}"><div class="at"><img class="ic" style="width:18px;height:18px" src="assets/ic_trophy.png" alt=""> ${m.at}</div>${icon}<div>${rewardText(m)}</div><div class="st">${got ? '✔ claimed' : next === m ? `${m.at - profile.trophies} to go` : ''}</div></div>`;
+  }).join('');
+  show('road');
+}
+
 function renderHome() {
   const sel = profile.selected;
   $('#pname').value = profile.name;
@@ -173,7 +199,12 @@ function renderHome() {
   $('#h-portrait').src = portraits[sel];
   $('#h-bname').textContent = BRAWLERS[sel].name;
   $('#h-blevel').textContent = 'Power ' + profile.levels[sel];
-  { const d = ladderDifficulty(profile.trophies); $('#h-diff').textContent = `vs ${d === 'easy' ? 'an' : 'a'} ${d} clone · +8 / −5 🏆`; }
+  { const d = ladderDifficulty(profile.trophies), m = profile.mode || 'duel';
+    const L = { duel: ['Play Duel', `1v1 vs ${d === 'easy' ? 'an' : 'a'} ${d} clone · +8 / −5 🏆`], duo: ['Play Mirror Duo', '2v2: you + your clone · +8 / −5 🏆'], survival: ['Play Survival', `waves of clones · best ${profile.survivalBest[sel] || 0} with ${BRAWLERS[sel].name}`], core: ['Play Core Rush', 'hold the centre to 100% · +8 / −5 🏆'] }[m];
+    $('#h-play').textContent = L[0]; $('#h-diff').textContent = L[1];
+    for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.m === m); }
+  $('#h-shards').textContent = profile.shards || 0;
+  { const q = ensureQuests(profile); const open = q.list.filter((x) => !x.done).length; $('#h-qdot').textContent = open || ''; }
   $('#h-ncards').textContent = `(${cards().length})`;
   $('#mute').textContent = isMuted() ? '🔇' : '🔊';
   const st = cloneStyle(profile.cloneHistory);
@@ -200,10 +231,23 @@ function renderSelect() {
     c.innerHTML = `<img src="${portraits[id]}" alt=""><div class="nm">${B.name}</div><div class="ds">${B.desc}</div>` +
       (un ? `<div class="lv">Power ${lvl}/${MAX_LEVEL} · +${(lvl - 1) * 8}% HP & dmg</div>
         <div class="row"><button class="btn small yellow pick">${profile.selected === id ? 'Selected' : 'Select'}</button>
-        <button class="btn small blue up" ${lvl >= MAX_LEVEL || profile.coins < cost ? 'disabled' : ''}>${lvl >= MAX_LEVEL ? 'MAX' : '⬆ ' + cost + ' 🪙'}</button></div>`
+        <button class="btn small blue up" ${lvl >= MAX_LEVEL || profile.coins < cost ? 'disabled' : ''}>${lvl >= MAX_LEVEL ? 'MAX' : '⬆ ' + cost + ' 🪙'}</button></div>
+        <div class="skins">${[null, ...SKINS.filter((k) => k.brawler === id)].map((k) => {
+          const own = !k || (profile.skins || []).includes(k.id), on = (equippedSkin(profile, id) || null) === k;
+          const col = k ? '#' + k.glow.toString(16).padStart(6, '0') : '#29e3ff';
+          return `<button class="${on ? 'on' : ''} ${own ? '' : 'lockd'}" data-skin="${k ? k.id : ''}" data-cost="${k ? k.cost + ' ◆' : ''}" title="${k ? k.name : 'Default'}" style="background:radial-gradient(${col}, #05060f 75%)"></button>`; }).join('')}</div>`
         : `<div class="lock"><img src="assets/ic_lock.png" alt=""> Unlocks at ${B.unlock} <img src="assets/ic_trophy.png" alt=""></div>`);
     if (un) {
       c.querySelector('.pick').onclick = () => { sfx.click(); profile.selected = id; save(); renderSelect(); };
+      for (const b of c.querySelectorAll('.skins button')) b.onclick = () => {
+        const sid = b.dataset.skin, k = skinById(sid);
+        profile.skins = profile.skins || []; profile.equipped = profile.equipped || {};
+        if (k && !profile.skins.includes(sid)) {
+          if ((profile.shards || 0) < k.cost) { toast(`${k.name} costs ${k.cost} shards — earn them from quests`); return; }
+          profile.shards -= k.cost; profile.skins.push(sid); toast(`${k.name} skin unlocked!`); sfx.capture();
+        }
+        profile.equipped[id] = sid || null; save(); sfx.click(); renderSelect();
+      };
       c.querySelector('.up').onclick = () => {
         if (profile.coins < cost || lvl >= MAX_LEVEL) return;
         profile.coins -= cost; profile.levels[id]++; save(); sfx.superReady(); toast(`${B.name} is now Power ${lvl + 1}!`); renderSelect();
@@ -219,14 +263,17 @@ let lastMode = null;
 function startMatch(mode, opts = {}) {
   unlockAudio();
   ensureName();
-  lastMode = mode;
   const pb = opts.playerBrawler || profile.selected;
-  const player = { name: profile.name, brawler: pb, level: profile.levels[pb] };
+  const player = { name: profile.name, brawler: pb, level: profile.levels[pb], skin: equippedSkin(profile, pb) };
+  if (mode === 'duel') mode = 'ladder'; // Duel = the original ladder 1v1
+  lastMode = mode;
+  const gameMode = { ladder: 'duel', clone: 'duel', friend: 'duel', sim: opts.gameMode || 'duel', tutorial: 'tutorial' }[mode] || mode;
+  const arena = opts.arena || { duel: 'classic', tutorial: 'classic', duo: 'foundry', survival: 'foundry', core: 'crossroads' }[gameMode];
   let enemy, prize = null;
   const diff = ladderDifficulty(profile.trophies);
   const lvl = Math.min(MAX_LEVEL, 1 + Math.floor(profile.trophies / 60));
   const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map((x) => x[1]);
-  if (mode === 'ladder') {
+  if (mode === 'ladder' || mode === 'duo' || mode === 'core') {
     // opponent hero = a named clone from the pool, or a friend clone you've met
     const met = (profile.met || []).map(friendCard);
     const pick = met.length && Math.random() < 0.3 ? met[Math.floor(Math.random() * met.length)] : POOL[Math.floor(Math.random() * POOL.length)];
@@ -242,17 +289,23 @@ function startMatch(mode, opts = {}) {
     save();
   } else if (mode === 'sim') {
     enemy = opts.enemy;
+  } else if (mode === 'survival') {
+    enemy = { name: 'Waves', brawler: 'blaster', level: 1, style: PRESETS.easy };
   } else if (mode === 'tutorial') {
     enemy = { name: 'Training clone', brawler: 'blaster', level: 1, style: PRESETS.easy };
     Object.assign(opts, { time: 600, koToWin: 1, passiveEnemy: () => !tut || tut.step < 4 });
   }
   // decks: mine from the Deck screen; the opponent brings 4 pool clones (skill scaled to the ladder)
+  // Mirror Duo: my own clone is my teammate; the opponent brings their clone too
+  const myClone = cloneStyle(profile.cloneHistory) || { ...PRESETS.normal, brawler: pb };
+  const mate = { name: profile.name + "'s clone", brawler: myClone.brawler || pb, level: player.level, style: myClone };
+  const enemyMate = enemy && { name: enemy.name + "'s clone", brawler: enemy.brawler, level: enemy.level, style: enemy.style };
   const deck = opts.deck || deckCards();
-  const enemyDeck = opts.enemyDeck || shuffle(POOL.filter((c) => !prize || c.id !== prize.id)).slice(0, 4)
+  const enemyDeck = opts.enemyDeck || shuffle(POOL.filter((c) => !prize || c.id !== prize.id)).slice(0, DECK_SIZE)
     .map((c) => ({ ...c, level: lvl, style: mode === 'friend' ? c.style : scaleSkill(c.style, diff) }));
   const cfg = {
-    mode, player, enemy, hud, controls, deck, enemyDeck, prize: opts.prize || prize, autoDeploy: !!opts.autoDeploy,
-    glow: profile.settings.glow, time: opts.time, koToWin: opts.koToWin, passiveEnemy: opts.passiveEnemy,
+    mode, gameMode, arena, mate, enemyMate, player, enemy, hud, controls, deck, enemyDeck, prize: opts.prize || prize, autoDeploy: !!opts.autoDeploy,
+    glow: profile.settings.glow, time: opts.time || (gameMode === 'survival' ? 1e6 : undefined), koToWin: opts.koToWin || (gameMode === 'duo' ? 5 : undefined), passiveEnemy: opts.passiveEnemy,
     record: (mode !== 'sim' && mode !== 'tutorial') || !!opts.record,
     autopilot: opts.autopilot || null,
     speed: opts.speed || 1,
@@ -274,13 +327,17 @@ function endMatch(mode, r, cfg) {
   let dT = 0, dC = 0;
   const base = r.result === 'win' ? 25 : r.result === 'draw' ? 15 : 10;
   dC = base + 3 * r.playerKOs;
-  if (mode === 'ladder') dT = r.result === 'win' ? 8 : r.result === 'loss' ? -5 : 0;
+  const ranked = mode === 'ladder' || mode === 'duo' || mode === 'core';
+  if (ranked) dT = r.result === 'win' ? 8 : r.result === 'loss' ? -5 : 0;
+  else if (mode === 'survival') dC = 10 * r.waves;
   else dC = Math.round(dC / 2);
   if (mode === 'sim') { dT = 0; dC = 0; }
   const oldT = profile.trophies;
   profile.trophies = Math.max(0, profile.trophies + dT);
   profile.coins += dC;
   if (r.stats && mode !== 'sim') pushHistory(profile, r.stats);
+  let best = null;
+  if (mode === 'survival') { const b = cfg.player.brawler; best = (profile.survivalBest[b] || 0) < r.waves; if (best) profile.survivalBest[b] = r.waves; }
   if (mode !== 'sim') profile.matches++;
   save();
   window.__doppel.lastResult = { ...r, raw: undefined, dT, dC };
@@ -288,8 +345,10 @@ function endMatch(mode, r, cfg) {
   $('#r-title').textContent = r.result === 'win' ? 'VICTORY!' : r.result === 'loss' ? 'DEFEAT' : 'DRAW';
   $('#r-title').className = 'res-title ' + r.result;
   $('#r-score').textContent = `${cfg.player.name} ${r.score[0]} – ${r.score[1]} ${cfg.enemy.name}`;
+  if (mode === 'survival') { $('#r-title').textContent = `${r.waves} WAVE${r.waves === 1 ? '' : 'S'}`; $('#r-title').className = 'res-title ' + (best ? 'win' : 'draw'); $('#r-score').textContent = `${BRAWLERS[cfg.player.brawler].name} best: ${profile.survivalBest[cfg.player.brawler] || 0} waves${best ? ' — new record!' : ''}`; }
+  if (cfg.gameMode === 'core') $('#r-score').textContent = `Core control ${r.score[0]}% – ${r.score[1]}%`;
   $('#r-trophy').innerHTML = `<img class="ic" src="assets/ic_trophy.png" alt=""> ${dT >= 0 ? '+' : '−'}${Math.abs(dT)}`;
-  $('#r-trophy').classList.toggle('hidden', mode !== 'ladder');
+  $('#r-trophy').classList.toggle('hidden', !ranked);
   $('#r-coins').innerHTML = `<img class="ic" src="assets/ic_coin.png" alt=""> +${dC}`;
   // capture: beating a clone adds it to your collection (again = level up)
   const cap = $('#r-capture');
@@ -304,13 +363,23 @@ function endMatch(mode, r, cfg) {
     setTimeout(() => sfx.capture(), 350);
   } else cap.classList.add('hidden');
   window.__doppel.lastCapture = captured && { id: captured.card.id, level: captured.card.level, dup: captured.dup };
+  // daily quests + trophy road (each milestone is granted once)
+  const rewards = [];
+  if (mode !== 'sim' && mode !== 'tutorial') {
+    const qr = { ...r.pstats, mode: cfg.gameMode, result: r.result, waves: r.waves, captured: !!captured };
+    for (const d of progressQuests(profile, qr)) rewards.push(`Quest done: ${d.text} (+${d.coins} coins, +${d.shards} shards)`);
+  }
+  for (const m of claimRoad(profile)) rewards.push(`Trophy road ${m.at}: ${rewardText(m)}`);
+  save();
+  $('#r-rewards').innerHTML = rewards.map(esc).join('<br>');
+  window.__doppel.lastRewards = rewards;
   lastCaptureFriend = captured && captured.card.owner === 'friend' ? captured.card : null;
   $('#r-share').innerHTML = lastCaptureFriend ? `📤 Tell ${esc(lastCaptureFriend.short)}` : '📤 Share my clone';
   const notes = [];
   if (r.stats) notes.push('Your clone studied this match and got a little more like you.');
   else if (mode !== 'sim') notes.push('Match too short for your clone to learn from.');
   for (const id of BRAWLER_IDS) {
-    if (oldT < BRAWLERS[id].unlock && profile.trophies >= BRAWLERS[id].unlock) notes.push(`🔓 ${BRAWLERS[id].name} unlocked!`);
+    if (oldT < BRAWLERS[id].unlock && profile.trophies >= BRAWLERS[id].unlock && isUnlocked(profile, id)) notes.push(`🔓 ${BRAWLERS[id].name} unlocked!`);
   }
   $('#r-note').innerHTML = notes.join('<br>');
   const ask = $('#r-ask');
@@ -418,7 +487,7 @@ function tutorialDone(r) {
 function wire() {
   $('#pname').addEventListener('input', (e) => { profile.name = e.target.value.trim().slice(0, 16); save(); });
   $('#pname').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
-  $('#b-ladder').onclick = () => { sfx.click(); startMatch('ladder'); };
+  $('#b-ladder').onclick = () => { sfx.click(); startMatch(profile.mode === 'duel' || !profile.mode ? 'ladder' : profile.mode); };
   $('#b-clone').onclick = () => {
     unlockAudio(); sfx.click();
     if (!cloneStyle(profile.cloneHistory)) { toast('Play a Ladder match first — your clone learns by watching you.'); return; }
@@ -433,12 +502,17 @@ function wire() {
   $('#col-back').onclick = () => { sfx.click(); renderHome(); };
   wireHand();
   wireSettings();
+  for (const b of document.querySelectorAll('#modes button')) b.onclick = () => { sfx.click(); profile.mode = b.dataset.m; save(); renderHome(); };
+  $('#b-quests').onclick = () => { unlockAudio(); sfx.click(); renderQuests(); };
+  $('#b-road').onclick = () => { unlockAudio(); sfx.click(); renderRoad(); };
+  $('#q-back').onclick = () => { sfx.click(); renderHome(); };
+  $('#road-back').onclick = () => { sfx.click(); renderHome(); };
   $('#w-start').onclick = () => { unlockAudio(); sfx.click(); startTutorial(); };
   $('#w-skip').onclick = () => { unlockAudio(); sfx.click(); $('#welcome').classList.add('hidden'); profile.tutorialDone = true; save(); };
   $('#tut-skip').onclick = () => { sfx.click(); game.scene.stop('arena'); game.loop.sleep(); endTutorial(); renderHome(); };
   $('#b-friend').onclick = () => { sfx.click(); startMatch('friend'); };
   $('#b-friend-x').onclick = () => { history.replaceState(null, '', location.pathname + location.search); friend = null; renderHome(); };
-  $('#r-again').onclick = () => { sfx.click(); startMatch(lastMode === 'sim' ? 'ladder' : lastMode); };
+  $('#r-again').onclick = () => { sfx.click(); startMatch(lastMode === 'sim' || lastMode === 'tutorial' ? 'ladder' : lastMode); };
   $('#r-home').onclick = () => { sfx.click(); renderHome(); };
   $('#r-share').onclick = () => { sfx.click(); shareClone(); };
   $('#mute').onclick = () => { unlockAudio(); setMuted(!isMuted()); renderHome(); };  // quick mute-all (settings has separate sound/music)
@@ -496,6 +570,10 @@ function wireHand() {
 
 function ready() {
   readHash();
+  ensureQuests(profile);
+  claimRoad(profile); // grant any milestones already reached (e.g. older saves)
+  if (!isUnlocked(profile, profile.selected)) profile.selected = 'blaster';
+  save();
   wire();
   applySettings();
   renderHome();
@@ -503,5 +581,5 @@ function ready() {
   game.loop.sleep();
   $('#loading').remove();
   // test hooks (used by the automated checks)
-  Object.assign(window.__doppel, { startMatch, renderHome, renderDeck, renderCollection, renderSettings, startTutorial, controls, musicPlaying, cloneStyle, encodeClone, decodeClone, PRESETS, POOL, FOUNDERS, deckCards, cards });
+  Object.assign(window.__doppel, { startMatch, renderHome, renderDeck, renderCollection, renderSettings, startTutorial, renderQuests, renderRoad, ensureQuests, progressQuests, claimRoad, ROAD, SKINS, save, controls, musicPlaying, cloneStyle, encodeClone, decodeClone, PRESETS, POOL, FOUNDERS, deckCards, cards });
 }

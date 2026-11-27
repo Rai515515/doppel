@@ -6,8 +6,10 @@ const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class BotBrain {
-  constructor(style) {
+  constructor(style, brawler) {
     this.s = { ...style };
+    this.role = brawler === 'medic' ? 'support' : brawler === 'phantom' ? 'flanker' : 'fighter';
+    this.flankSide = Math.random() < 0.5 ? 1 : -1;
     this.strafeDir = Math.random() < 0.5 ? 1 : -1;
     this.nextFlip = this.flipDelay();
     this.fireWait = rand(0.4, 0.9);
@@ -62,6 +64,19 @@ export class BotBrain {
       const lat = los && visible ? clamp(0.25 + s.strafe * 0.5, 0.25, 1) : 0.15;
       dx = ux * radial - uy * lat * this.strafeDir;
       dy = uy * radial + ux * lat * this.strafeDir;
+      // brawler-specific habits
+      if (this.role === 'flanker' && d > 280) { // Phantom: swing wide and come in from the side
+        dx = ux * 0.55 - uy * 0.85 * this.flankSide; dy = uy * 0.55 + ux * 0.85 * this.flankSide;
+      }
+      if (this.role === 'support') { // Medic: stay behind the nearest ally, between them and safety
+        const mate = game.fighters.filter((o) => o !== me && o.team === me.team && o.alive && o.kind !== 'decoy')
+          .sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
+        if (mate) {
+          const mx = mate.x - ux * 150, my = mate.y - uy * 150; // 150 px behind the ally, away from the enemy
+          const md = Math.hypot(mx - me.x, my - me.y) || 1;
+          if (md > 40) { dx = (mx - me.x) / md + dx * 0.25; dy = (my - me.y) / md + dy * 0.25; }
+        }
+      }
 
       // bushes
       this.bushTimer -= dt;
@@ -89,11 +104,18 @@ export class BotBrain {
       if (me.superReady() && visible && los) {
         const sp = B.super;
         const frac = enemy.hp / enemy.maxHp;
-        const reach = sp.kind === 'grenade' ? sp.range : sp.kind === 'beam' ? sp.range : sp.range + sp.radius * 0.6;
-        if (frac <= s.superHp + 0.05 && d < reach) {
-          out.super = { angle: Math.atan2(ey, ex), dist: Math.min(d, sp.range) };
-        }
+        const reach = sp.kind === 'dash' ? sp.range + sp.radius * 0.6 : sp.kind === 'shield' ? 520 : sp.kind === 'blink' ? sp.range + 160 : sp.range;
+        const want = sp.kind === 'shield' ? me.hp / me.maxHp < 0.6 || d < 420 : frac <= s.superHp + 0.05;
+        if (want && d < reach) out.super = { angle: Math.atan2(ey, ex), dist: Math.min(d, sp.range || 0) };
       }
+    }
+
+    // objective (Core Rush): stand on the zone unless an enemy is right on us
+    if (game.objective) {
+      const o = game.objective, od = Math.hypot(o.x - me.x, o.y - me.y);
+      const fighting = enemy.alive && visible && Math.hypot(enemy.x - me.x, enemy.y - me.y) < B.attack.range * 0.8;
+      if (od > o.r * 0.6 && !fighting) { dx = (o.x - me.x) / od + dx * 0.3; dy = (o.y - me.y) / od + dy * 0.3; }
+      else if (od > o.r * 0.85) { dx += (o.x - me.x) / od * 0.6; dy += (o.y - me.y) / od * 0.6; }
     }
 
     // dodge incoming bullets

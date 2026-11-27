@@ -43,6 +43,7 @@
       <input id="pname" maxlength="16" placeholder="Your name" autocomplete="off" spellcheck="false">
       <div class="pill trophy"><img class="ic" src="assets/ic_trophy.png" alt=""> <b id="h-trophies">0</b></div>
       <div class="pill coin"><img class="ic" src="assets/ic_coin.png" alt=""> <b id="h-coins">0</b></div>
+      <div class="pill shard"><i class="gem"></i> <b id="h-shards">0</b></div>
       <button id="mute" class="iconbtn small" aria-label="Sound">🔊</button>
       <button id="b-settings" class="iconbtn small" aria-label="Settings"><img src="assets/ic_gear.png" alt=""></button>
     </header>
@@ -60,9 +61,10 @@
           <div class="sub" id="friend-sub"></div>
           <div class="row"><button class="btn yellow" id="b-friend">Fight!</button><button class="btn ghost small" id="b-friend-x">Dismiss</button></div>
         </div>
-        <button class="btn yellow big" id="b-ladder">▶ Play Ladder<small id="h-diff">vs Easy bot</small></button>
-        <div class="row2"><button class="btn green" id="b-deck">🃏 Deck</button><button class="btn purple" id="b-collection">📖 Collection <span id="h-ncards"></span></button></div>
-        <div class="row2"><button class="btn purple" id="b-clone">🪞 Fight My Clone</button><button class="btn blue" id="b-upgrade">⬆ Upgrade</button></div>
+        <div class="modes" id="modes"><button data-m="duel">Duel</button><button data-m="duo">Mirror Duo</button><button data-m="survival">Survival</button><button data-m="core">Core Rush</button></div>
+        <button class="btn yellow big" id="b-ladder">▶ <span id="h-play">Play Duel</span><small id="h-diff">vs Easy bot</small></button>
+        <div class="row3"><button class="btn green" id="b-deck">🃏 Deck</button><button class="btn purple" id="b-collection">📖 Clones <span id="h-ncards"></span></button><button class="btn blue" id="b-upgrade">⬆ Brawlers</button></div>
+        <div class="row3"><button class="btn blue" id="b-quests"><img class="ic" src="assets/ic_quest.png" alt=""> Quests <span id="h-qdot"></span></button><button class="btn yellow" id="b-road"><img class="ic" src="assets/ic_trophy.png" alt=""> Road</button><button class="btn purple" id="b-clone">🪞 My Clone</button></div>
         <div class="clone-card" id="clone-card"></div>
       </div>
     </div>
@@ -97,6 +99,17 @@
     <div class="cgrid big" id="colgrid"></div>
   </section>
 
+  <section id="quests" class="screen hidden">
+    <header class="topbar"><button class="iconbtn" id="q-back" aria-label="Back">←</button><h2>Daily quests <small id="q-reset"></small></h2>
+      <div class="pill coin"><img class="ic" src="assets/ic_coin.png" alt=""> <b class="s-coins">0</b></div><div class="pill shard"><i class="gem"></i> <b class="s-shards">0</b></div></header>
+    <div class="qlist" id="qlist"></div>
+  </section>
+
+  <section id="road" class="screen hidden">
+    <header class="topbar"><button class="iconbtn" id="road-back" aria-label="Back">←</button><h2>Trophy road <small id="road-info"></small></h2></header>
+    <div class="roadwrap"><div class="roadtrack" id="roadtrack"></div></div>
+  </section>
+
   <section id="settings" class="screen hidden">
     <header class="topbar">
       <button class="iconbtn" id="set-back" aria-label="Back">←</button>
@@ -124,6 +137,7 @@
       </div>
       <div id="r-capture" class="capture hidden"><div class="cap-card" id="r-cap-card"></div><div class="cap-text" id="r-cap-text"></div></div>
       <div class="res-note" id="r-note"></div>
+      <div class="res-note" id="r-rewards"></div>
       <div id="r-ask" class="ask hidden">
         <div id="r-ask-q">Did that clone play like them?</div>
         <div class="row"><button class="btn small green" data-a="yes">Yes!</button><button class="btn small ghost" data-a="sort of">Sort of</button><button class="btn small red" data-a="no">Not really</button></div>
