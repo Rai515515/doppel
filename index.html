@@ -30,7 +30,7 @@
   <div id="respawn" class="hidden"></div>
   <div id="vignette"></div>
   <div id="handwrap">
-    <div id="energy"><div id="energy-fill"></div><div id="energy-ticks"></div><b id="energy-num">4</b></div>
+    <div id="energy"><img class="bolt" src="assets/ic_energy.png" alt=""><div id="energy-fill"></div><div id="energy-ticks"></div><b id="energy-num">4</b></div>
     <div id="hand"></div>
   </div>
   <div id="deskhint">WASD move · click to shoot · E / right-click super · drag cards or press 1–4</div>
@@ -41,9 +41,10 @@
   <section id="home" class="screen">
     <header class="topbar">
       <input id="pname" maxlength="16" placeholder="Your name" autocomplete="off" spellcheck="false">
-      <div class="pill trophy">🏆 <b id="h-trophies">0</b></div>
-      <div class="pill coin">🪙 <b id="h-coins">0</b></div>
+      <div class="pill trophy"><img class="ic" src="assets/ic_trophy.png" alt=""> <b id="h-trophies">0</b></div>
+      <div class="pill coin"><img class="ic" src="assets/ic_coin.png" alt=""> <b id="h-coins">0</b></div>
       <button id="mute" class="iconbtn small" aria-label="Sound">🔊</button>
+      <button id="b-settings" class="iconbtn small" aria-label="Settings"><img src="assets/ic_gear.png" alt=""></button>
     </header>
     <div class="home-main">
       <div class="showcase">
@@ -53,7 +54,7 @@
         <button class="btn ghost" id="b-brawlers">Change brawler</button>
       </div>
       <div class="home-actions">
-        <div class="logo">DOPPEL</div>
+        <img class="logo" src="assets/logo.png" alt="DOPPEL">
         <div id="friend-card" class="friend hidden">
           <div>⚔️ <b id="friend-title">Fight X's clone</b></div>
           <div class="sub" id="friend-sub"></div>
@@ -71,8 +72,8 @@
     <header class="topbar">
       <button class="iconbtn" id="sel-back" aria-label="Back">←</button>
       <h2>Brawlers</h2>
-      <div class="pill trophy">🏆 <b class="s-trophies">0</b></div>
-      <div class="pill coin">🪙 <b class="s-coins">0</b></div>
+      <div class="pill trophy"><img class="ic" src="assets/ic_trophy.png" alt=""> <b class="s-trophies">0</b></div>
+      <div class="pill coin"><img class="ic" src="assets/ic_coin.png" alt=""> <b class="s-coins">0</b></div>
     </header>
     <div class="cards" id="cards"></div>
   </section>
@@ -94,6 +95,23 @@
     </header>
     <div class="hint">Beat a clone to capture it. Capturing it again levels it up (+8% each).</div>
     <div class="cgrid big" id="colgrid"></div>
+  </section>
+
+  <section id="settings" class="screen hidden">
+    <header class="topbar">
+      <button class="iconbtn" id="set-back" aria-label="Back">←</button>
+      <h2>Settings</h2>
+    </header>
+    <div class="setgrid">
+      <label>Player name</label><input id="set-name" maxlength="16" autocomplete="off" spellcheck="false">
+      <label>Joystick size</label><div class="seg" id="set-stick"><button data-v="S">S</button><button data-v="M">M</button><button data-v="L">L</button></div>
+      <label>Aim sensitivity <small id="set-sens-v">1.0×</small></label><input type="range" id="set-sens" min="0.5" max="2" step="0.1">
+      <label>Left-handed layout</label><button class="toggle" id="set-lefty"></button>
+      <label>Sound effects</label><button class="toggle" id="set-sound"></button>
+      <label>Music</label><button class="toggle" id="set-music"></button>
+      <label>Glow effects <small>(turn off on slow phones)</small></label><button class="toggle" id="set-glow"></button>
+      <label>Tutorial</label><button class="btn small green" id="set-tutorial">Replay tutorial</button>
+    </div>
   </section>
 
   <section id="results" class="screen hidden">
@@ -119,6 +137,8 @@
   </section>
 </div>
 
+<div id="tutbar" class="hidden"><div id="tut-step"></div><div id="tut-text"></div><button class="btn small ghost" id="tut-skip">Skip tutorial</button></div>
+<div id="welcome" class="hidden"><div class="wbox"><img src="assets/logo.png" alt="DOPPEL"><div>Every player has a <b>clone</b> that learns how they play. Capture clones, build a deck, and drop them into battle.</div><div class="row"><button class="btn yellow big" id="w-start">▶ Quick tutorial</button><button class="btn ghost" id="w-skip">Skip</button></div></div></div>
 <div id="rotate"><div class="phone">📱</div><div>Rotate your phone</div><small>Doppel plays in landscape</small></div>
 <div id="toast"></div>
 <div id="loading">Loading…</div>

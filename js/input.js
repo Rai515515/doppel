@@ -1,6 +1,8 @@
 // Twin-stick touch controls (DOM overlay) + WASD/mouse for desktop.
-const STICK_R = 60;       // px radius of a full stick push
-const TAP_PX = 18;        // drags shorter than this count as a tap (auto-aim)
+let STICK_R = 60;         // px radius of a full stick push (set by joystick size)
+let AIM_R = 60;           // px of drag for a full aim/Super push (set by aim sensitivity)
+let TAP_PX = 18;          // drags shorter than this count as a tap (auto-aim)
+const SIZES = { S: 46, M: 60, L: 76 };
 
 export class Controls {
   constructor(root, superBtn) {
@@ -17,7 +19,17 @@ export class Controls {
       lb: mk(root, 'stick-base'), lk: mk(root, 'stick-knob'),
       rb: mk(root, 'stick-base aim'), rk: mk(root, 'stick-knob aim'),
     };
+    this.lefty = false;
     this.bind();
+  }
+  // settings: joystick size S/M/L, aim sensitivity 0.5..2, left-handed swap
+  configure({ stick = 'M', sens = 1, lefty = false } = {}) {
+    STICK_R = SIZES[stick] || 60;
+    AIM_R = Math.round(60 / sens);
+    TAP_PX = Math.max(10, Math.round(18 / Math.sqrt(sens)));
+    this.lefty = !!lefty;
+    document.documentElement.style.setProperty('--stick', (STICK_R / 60).toFixed(2));
+    document.body.classList.toggle('lefty', this.lefty);
   }
   bind() {
     const r = this.root;
@@ -45,7 +57,8 @@ export class Controls {
       return;
     }
     try { (forced ? this.superBtn : this.root).setPointerCapture(e.pointerId); } catch (_) { /* */ }
-    const left = e.clientX < window.innerWidth * 0.45 && !forced;
+    const onLeft = e.clientX < window.innerWidth * 0.45, onRight = e.clientX > window.innerWidth * 0.55;
+    const left = (this.lefty ? onRight : onLeft) && !forced; // left-handed: move with the right thumb
     const kind = forced === 'super' ? 'super' : left ? 'move' : 'attack';
     for (const s of this.sticks.values()) if (s.kind === kind) return; // one of each
     const st = { kind, ox: e.clientX, oy: e.clientY, x: 0, y: 0, dist: 0 };
@@ -64,7 +77,7 @@ export class Controls {
       st.ox += dx * (1 - (STICK_R * 1.4) / d); st.oy += dy * (1 - (STICK_R * 1.4) / d);
       dx = e.clientX - st.ox; dy = e.clientY - st.oy;
     }
-    const m = Math.min(1, Math.hypot(dx, dy) / STICK_R);
+    const m = Math.min(1, Math.hypot(dx, dy) / (st.kind === 'move' ? STICK_R : AIM_R));
     const a = Math.atan2(dy, dx);
     st.x = Math.cos(a) * m; st.y = Math.sin(a) * m;
     if (Math.hypot(dx, dy) < 4) { st.x = 0; st.y = 0; }
@@ -117,6 +130,7 @@ function mk(root, cls) { const d = document.createElement('div'); d.className = 
 function place(base, knob, s) {
   if (!s) { base.style.display = knob.style.display = 'none'; return; }
   base.style.display = knob.style.display = 'block';
-  base.style.transform = `translate(${s.ox - 70}px, ${s.oy - 70}px)`;
-  knob.style.transform = `translate(${s.ox + s.x * STICK_R - 30}px, ${s.oy + s.y * STICK_R - 30}px)`;
+  const k = STICK_R / 60, r = s.kind === 'move' ? STICK_R : AIM_R;
+  base.style.transform = `translate(${s.ox - 70}px, ${s.oy - 70}px) scale(${k})`;
+  knob.style.transform = `translate(${s.ox + s.x * r - 30}px, ${s.oy + s.y * r - 30}px) scale(${k})`;
 }

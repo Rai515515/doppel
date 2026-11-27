@@ -87,3 +87,15 @@ export function capture(profile, card) {
   profile.cards.push(c);
   return { card: c, dup: false };
 }
+
+// Rarity from clone strength + how many traits are pronounced. Founders are always rare.
+export const RARITIES = ['common', 'rare', 'epic', 'legendary'];
+export function strongTraits(style) { return Object.values(TRAITS).filter((f) => f(style) >= 1.6).length; }
+export function rarityOf(card) {
+  if (card.owner === 'founder') return 'rare';
+  const st = strengthOf(card.style), n = strongTraits(card.style);
+  if (n >= 3 && st >= 0.55) return 'legendary';
+  if (st >= 0.56 || (n >= 3 && st >= 0.45)) return 'epic';
+  if (st >= 0.45 || n >= 2) return 'rare';
+  return 'common';
+}

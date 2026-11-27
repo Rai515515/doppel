@@ -43,16 +43,21 @@ export class ArenaScene extends Phaser.Scene {
 
   create() {
     const cfg = this.cfg;
-    if (!this.textures.exists('floor')) makeTextures(this);
-    this.now = 0; this.clock = MATCH.time;
+    if (!this.textures.exists('glow')) makeTextures(this);
+    this.glowOn = cfg.glow !== false;
+    this.now = 0; this.clock = cfg.time || MATCH.time; this.koToWin = cfg.koToWin || MATCH.koToWin;
+    this.pstats = { attacks: 0, supers: 0, deploys: 0, moved: 0 }; // what the human did (tutorial + quests)
     this.state = 'countdown'; this.countT = 3.6; this.lastCount = 4;
     this.slowT = 0; this.bullets = []; this.fx = []; this.ended = false; this.done = false; this.paused = false;
     this.score = [0, 0];
 
     // world
-    this.cameras.main.setBackgroundColor('#2b2d42');
-    this.add.rectangle(ARENA.w / 2, ARENA.h / 2, ARENA.w + 60, ARENA.h + 60, 0x1d1f30).setDepth(-20);
-    this.add.tileSprite(ARENA.w / 2, ARENA.h / 2, ARENA.w, ARENA.h, 'floor').setDepth(-10);
+    this.cameras.main.setBackgroundColor('#05060f');
+    this.add.rectangle(ARENA.w / 2, ARENA.h / 2, ARENA.w + 60, ARENA.h + 60, 0x070912).setDepth(-20);
+    this.add.tileSprite(ARENA.w / 2, ARENA.h / 2, ARENA.w, ARENA.h, 'tile_floor').setDepth(-10).setTint(0x5d6688);
+    // faint animated neon grid
+    this.grid = this.add.tileSprite(ARENA.w / 2, ARENA.h / 2, ARENA.w, ARENA.h, 'grid').setDepth(-9).setAlpha(0.1).setBlendMode('ADD');
+    this.scanBand = this.glowOn ? this.add.tileSprite(ARENA.w / 2, ARENA.h / 2, ARENA.w, ARENA.h, 'scan').setDepth(-8).setBlendMode('ADD').setTileScale(ARENA.w / 8, 3) : null;
     this.drawBorder();
     for (const w of WALLS) this.drawWall(w);
     this.bushGfx = BUSHES.map((b) => this.drawBush(b));
@@ -117,51 +122,39 @@ export class ArenaScene extends Phaser.Scene {
   drawBorder() {
     const g = this.add.graphics().setDepth(-4);
     const t = 26;
-    g.fillStyle(0x14142a, 1);
+    g.fillStyle(0x10132a, 1);
     g.fillRect(-t, -t, ARENA.w + 2 * t, t); g.fillRect(-t, ARENA.h, ARENA.w + 2 * t, t);
     g.fillRect(-t, 0, t, ARENA.h); g.fillRect(ARENA.w, 0, t, ARENA.h);
-    g.fillStyle(0x5b6c8f, 1);
-    g.fillRect(-t + 4, -t + 4, ARENA.w + 2 * t - 8, t - 8); g.fillRect(-t + 4, ARENA.h + 4, ARENA.w + 2 * t - 8, t - 8);
-    g.fillRect(-t + 4, 0, t - 8, ARENA.h); g.fillRect(ARENA.w + 4, 0, t - 8, ARENA.h);
+    for (const [w, a] of [[10, 0.12], [5, 0.3], [2, 0.95]]) { g.lineStyle(w, 0x29e3ff, a); g.strokeRect(-2, -2, ARENA.w + 4, ARENA.h + 4); }
     // centre marking
-    g.lineStyle(4, 0xffffff, 0.18); g.strokeCircle(ARENA.w / 2, ARENA.h / 2, 120);
+    g.lineStyle(4, 0xff3d8b, 0.35); g.strokeCircle(ARENA.w / 2, ARENA.h / 2, 120);
     g.lineBetween(ARENA.w / 2, 0, ARENA.w / 2, ARENA.h / 2 - 120); g.lineBetween(ARENA.w / 2, ARENA.h / 2 + 120, ARENA.w / 2, ARENA.h);
-    g.fillStyle(0x3d8bff, 0.22); g.fillCircle(SPAWNS[0].x, SPAWNS[0].y, 60); g.lineStyle(4, 0x3d8bff, 0.6); g.strokeCircle(SPAWNS[0].x, SPAWNS[0].y, 60);
-    g.fillStyle(0xff4d5e, 0.22); g.fillCircle(SPAWNS[1].x, SPAWNS[1].y, 60); g.lineStyle(4, 0xff4d5e, 0.6); g.strokeCircle(SPAWNS[1].x, SPAWNS[1].y, 60);
+    this.add.image(SPAWNS[0].x, SPAWNS[0].y, 'tile_spawn').setDisplaySize(104, 104).setDepth(-5).setTint(0x9ff3ff).setAlpha(0.5);
+    this.add.image(SPAWNS[1].x, SPAWNS[1].y, 'tile_spawn').setDisplaySize(104, 104).setDepth(-5).setTint(0xff9fcf).setAlpha(0.5);
   }
   drawWall(w) {
-    const g = this.add.graphics().setDepth(w.y + w.h);
-    const lift = 14;
-    g.fillStyle(0x000000, 0.25); g.fillRoundedRect(w.x + 6, w.y + 8, w.w, w.h, 6);
-    g.fillStyle(0x14142a, 1); g.fillRoundedRect(w.x - 3, w.y - lift - 3, w.w + 6, w.h + lift + 6, 8);
-    g.fillStyle(0x7a5236, 1); g.fillRoundedRect(w.x, w.y, w.w, w.h, 6); // front face
-    g.fillStyle(0xb07a4f, 1); g.fillRoundedRect(w.x, w.y - lift, w.w, w.h, 6); // top
-    g.lineStyle(2, 0x8a5a38, 1);
-    const step = 26;
-    if (w.w >= w.h) for (let x = w.x + step; x < w.x + w.w - 6; x += step) g.lineBetween(x, w.y - lift + 4, x, w.y - lift + w.h - 4);
-    else for (let y = w.y - lift + step; y < w.y - lift + w.h - 6; y += step) g.lineBetween(w.x + 4, y, w.x + w.w - 4, y);
-    g.fillStyle(0xd9a273, 0.6); g.fillRoundedRect(w.x + 4, w.y - lift + 3, w.w - 8, 5, 2);
+    const lift = 12, sz = Math.min(w.w, w.h, 80);
+    const sh = this.add.graphics().setDepth(w.y + w.h - 1);
+    sh.fillStyle(0x000000, 0.45); sh.fillRoundedRect(w.x + 6, w.y + 8, w.w, w.h, 6);
+    if (this.glowOn) { sh.lineStyle(8, 0x29e3ff, 0.12); sh.strokeRoundedRect(w.x - 2, w.y - lift - 2, w.w + 4, w.h + lift + 4, 8); }
+    this.add.tileSprite(w.x + w.w / 2, w.y - lift / 2 + w.h / 2, w.w, w.h + lift, 'tile_wall').setTileScale(sz / 64, (sz * (w.h + lift) / w.h) / 64).setDepth(w.y + w.h);
   }
   drawBush(b) {
-    const g = this.add.graphics().setDepth(3000);
-    let seed = Math.floor(b.x * 7 + b.y * 13);
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const blobs = [];
-    for (let x = b.x + 18; x <= b.x + b.w - 14; x += 26) for (let y = b.y + 18; y <= b.y + b.h - 14; y += 26) blobs.push([x + rnd() * 6 - 3, y + rnd() * 6 - 3, 20 + rnd() * 6]);
-    g.fillStyle(0x14142a, 1); for (const [x, y, r] of blobs) g.fillCircle(x, y, r + 3);
-    g.fillStyle(0x2e7d32, 1); for (const [x, y, r] of blobs) g.fillCircle(x, y, r);
-    g.fillStyle(0x43a047, 1); for (const [x, y, r] of blobs) g.fillCircle(x - 3, y - 4, r * 0.75);
-    g.fillStyle(0x81c784, 1); for (const [x, y, r] of blobs) g.fillCircle(x - 7, y - 8, r * 0.28);
-    return g;
+    // holo-grass: tiled clumps, slightly oversized so the edges look organic
+    return this.add.tileSprite(b.x + b.w / 2, b.y + b.h / 2, b.w + 12, b.h + 12, 'tile_bush').setTileScale(54 / 64).setDepth(3000);
   }
   makeFighterView(f) {
     const blue = f.team === 0;
     const v = {};
-    v.ring = this.add.image(0, 0, blue ? 'ring_blue' : 'ring_red').setScale(TEX_SCALE * (f.r / 23));
-    v.shadow = this.add.image(0, 0, 'shadow').setScale(TEX_SCALE * (f.r / 20));
-    v.body = this.add.image(0, 0, 'body_' + f.def.id).setScale(TEX_SCALE).setOrigin(0.4, 0.5);
+    const teamCol = blue ? 0x29e3ff : 0xff3d8b;
+    v.ring = this.add.image(0, 0, blue ? 'ring_blue' : 'ring_red').setScale(TEX_SCALE * (f.r / 23)).setBlendMode('ADD');
+    v.shadow = this.add.image(0, 0, 'shadow').setScale(TEX_SCALE * (f.r / 15));
+    f.baseScale = (f.r * 4.1) / 128;
+    v.glow = this.glowOn ? this.add.image(0, 0, 'br_' + f.def.id).setTint(teamCol).setBlendMode('ADD').setAlpha(0.5) : null;
+    v.body = this.add.image(0, 0, 'br_' + f.def.id).setScale(f.baseScale);
     v.bars = this.add.graphics().setDepth(3500);
-    v.label = this.add.text(0, 0, f.name, { fontFamily: 'Lilita One, Arial Black, sans-serif', fontSize: '17px', color: blue ? '#bfe0ff' : '#ffd0d4', stroke: '#14142a', strokeThickness: 5 }).setOrigin(0.5, 1).setDepth(3500).setResolution(2);
+    const labelCol = f.labelColor || (blue ? '#9ff3ff' : '#ffb3d4');
+    v.label = this.add.text(0, 0, f.name, { fontFamily: 'Lilita One, Arial Black, sans-serif', fontSize: '17px', color: labelCol, stroke: '#05060f', strokeThickness: 5 }).setOrigin(0.5, 1).setDepth(3500).setResolution(2);
     f.view = v;
   }
 
@@ -276,6 +269,7 @@ export class ArenaScene extends Phaser.Scene {
       const isHuman = f === this.player && !f.brain;
       let cmd;
       if (isHuman) cmd = this.humanCmd(f, input);
+      else if (this.cfg.passiveEnemy && this.cfg.passiveEnemy() && f.team === 1) cmd = { mx: 0, my: 0 }; // tutorial: enemy waits
       else cmd = f.brain.think(dt, f, this.foeFor(f), this);
       if (frozen) cmd = { mx: 0, my: 0 };
 
@@ -292,6 +286,7 @@ export class ArenaScene extends Phaser.Scene {
       const ox = f.x, oy = f.y;
       f.x += f.vx * dt; f.y += f.vy * dt;
       this.collide(f);
+      if (isHuman) this.pstats.moved += Math.hypot(f.x - ox, f.y - oy);
       // use the real displacement as velocity (so walls don't count as "moving")
       if (dt > 0) { f.vx = (f.x - ox) / dt; f.vy = (f.y - oy) / dt; }
       const wasBush = f.inBush;
@@ -350,6 +345,7 @@ export class ArenaScene extends Phaser.Scene {
     f.ammo -= 1; f.reloadT = Math.min(f.reloadT, f.def.reload * 0.5);
     f.attackCd = 0.32; f.aim = angle; f.lastAtkT = this.now; f.revealT = 0.9;
     const id = AID++;
+    if (f === this.player) this.pstats.attacks++;
     const foe = this.foeFor(f);
     if (f === this.player && this.recorder) {
       const inRange = foe.alive && Math.hypot(foe.x - f.x, foe.y - f.y) < A.range * 1.15;
@@ -364,7 +360,7 @@ export class ArenaScene extends Phaser.Scene {
     } else this.spawnBullet(f, angle, id);
     sfx.shoot(A.kind);
     // recoil + muzzle flash
-    f.vx -= Math.cos(angle) * 60; f.vy -= Math.sin(angle) * 60;
+    f.vx -= Math.cos(angle) * 60; f.vy -= Math.sin(angle) * 60; f.recoil = 1;
     this.sparks.explode(4, f.x + Math.cos(angle) * (f.r + 22), f.y + Math.sin(angle) * (f.r + 22));
   }
   spawnBullet(f, a, attackId) {
@@ -375,6 +371,7 @@ export class ArenaScene extends Phaser.Scene {
     const key = (blue ? 'bul_blue' : 'bul_red') + (long ? '_long' : '');
     const sx = f.x + Math.cos(a) * (f.r + 10), sy = f.y + Math.sin(a) * (f.r + 10);
     const spr = this.add.image(sx, sy, key).setScale(TEX_SCALE).setRotation(a).setDepth(4000);
+    if (this.glowOn) spr.setBlendMode('ADD');
     this.bullets.push({ id: BID++, owner: f, x: sx, y: sy, px: sx, py: sy, vx: Math.cos(a) * A.speed, vy: Math.sin(a) * A.speed, left: A.range * f.rangeMult, dmg: A.dmg * f.dmgMult, size: A.size, attackId, spr });
     f.aim = a;
   }
@@ -437,7 +434,7 @@ export class ArenaScene extends Phaser.Scene {
     this.tweens.add({ targets: cam, zoom: z * 1.12, duration: 160, yoyo: true, ease: 'Sine.easeOut' });
     this.hud.banner(src.team === 0 ? 'KNOCKOUT!' : 'KNOCKED OUT', src.team === 0 ? 'good' : 'bad');
     // remove bullets from the dead
-    if (this.score[src.team] >= MATCH.koToWin) this.finishSoon();
+    if (this.score[src.team] >= this.koToWin) this.finishSoon();
   }
   finishSoon() { this.ended = true; this.state = 'over'; setTimeout(() => this.finish(true), 900); }
 
@@ -446,7 +443,7 @@ export class ArenaScene extends Phaser.Scene {
     f.superCharge = 0; f.aim = angle; f.lastAtkT = this.now; f.revealT = 1;
     const foe = this.foeFor(f);
     if (f === this.player && this.recorder && foe.alive) this.recorder.onSuper(foe.hp / foe.maxHp);
-    if (f === this.player) this.hud.superUsed();
+    if (f === this.player) { this.hud.superUsed(); this.pstats.supers++; }
     sfx.superFire();
     if (S.kind === 'grenade') {
       const d = clamp(dist, 60, S.range);
@@ -472,9 +469,13 @@ export class ArenaScene extends Phaser.Scene {
   }
   ringFx(x, y, r, col) {
     const g = this.add.graphics().setDepth(4200);
+    if (this.glowOn) g.setBlendMode('ADD');
     const o = { p: 0 };
     this.tweens.add({ targets: o, p: 1, duration: 380, ease: 'Cubic.easeOut', onUpdate: () => {
-      g.clear(); g.lineStyle(10 * (1 - o.p) + 2, col, 1 - o.p); g.strokeCircle(x, y, r * (0.3 + 0.7 * o.p));
+      g.clear(); const rr = r * (0.3 + 0.7 * o.p);
+      if (this.glowOn) { g.lineStyle(26 * (1 - o.p) + 6, col, 0.25 * (1 - o.p)); g.strokeCircle(x, y, rr); }
+      g.lineStyle(10 * (1 - o.p) + 2, col, 1 - o.p); g.strokeCircle(x, y, rr);
+      g.lineStyle(3, 0xffffff, 0.8 * (1 - o.p)); g.strokeCircle(x, y, rr);
     }, onComplete: () => g.destroy() });
   }
   updateFx(dt) {
@@ -503,8 +504,17 @@ export class ArenaScene extends Phaser.Scene {
           e.x1 = f.x; e.y1 = f.y; e.x2 = x2; e.y2 = y2;
           for (const foe of this.enemiesOf(f)) if (segCircle(f.x, f.y, x2, y2, foe.x, foe.y, foe.r + e.S.width / 2)) this.damage(foe, e.S.dmg * f.dmgMult, f, e.a, { kb: 260, big: true });
           this.cameras.main.shake(180, 0.01); sfx.explode();
+          e.g = this.add.graphics().setDepth(4300); if (this.glowOn) e.g.setBlendMode('ADD');
           for (let k = 0; k < 10; k++) this.sparks.explode(2, f.x + Math.cos(e.a) * e.S.range * k / 10, f.y + Math.sin(e.a) * e.S.range * k / 10);
-        } else if (e.fired && p >= 1) this.fx.splice(i, 1);
+        } else if (e.fired && p >= 1) { e.g && e.g.destroy(); this.fx.splice(i, 1); }
+        if (e.fired && e.g) { // neon beam fading out
+          const k = 1 - p; e.g.clear();
+          for (const [w, a, c] of [[e.S.width * 1.6, 0.18, 0x7dff5a], [e.S.width * 0.8, 0.45, 0x7dff5a], [6, 1, 0xffffff]]) { e.g.lineStyle(w * (0.4 + 0.6 * k), c, a * k); e.g.lineBetween(e.x1, e.y1, e.x2, e.y2); }
+        } else if (!e.fired) { // wind-up sight line
+          const f2 = e.owner; e.g0 = e.g0 || this.add.graphics().setDepth(4300); e.g0.clear(); e.g0.lineStyle(2, 0x7dff5a, 0.4 + 0.6 * p);
+          e.g0.lineBetween(f2.x, f2.y, f2.x + Math.cos(e.a) * e.S.range, f2.y + Math.sin(e.a) * e.S.range);
+        }
+        if (e.fired && e.g0) { e.g0.destroy(); e.g0 = null; }
       }
     }
   }
@@ -524,7 +534,7 @@ export class ArenaScene extends Phaser.Scene {
     hand.splice(slot, 1);
     this.waiting[team].push(card);
     this.deploy(team, card, spot.x, spot.y);
-    if (team === 0) this.hud.setHand(this);
+    if (team === 0) { this.pstats.deploys++; this.hud.setHand(this); }
     return true;
   }
   freeSpot(team, x, y) {
@@ -536,7 +546,9 @@ export class ArenaScene extends Phaser.Scene {
     return { ...SPAWNS[team] };
   }
   deploy(team, card, x, y) {
-    const f = new Fighter(team, card.brawler, card.level, card.short || card.name, 'clone');
+    const self = card.owner === 'self';
+    const f = new Fighter(team, card.brawler, card.level, self ? `${card.short}'s clone` : (card.short || card.name), 'clone');
+    if (self) f.labelColor = team === 0 ? '#d7b8ff' : '#ffc6f0'; // my own clone: different tint from me
     f.x = x; f.y = y; f.aim = team === 0 ? 0 : Math.PI;
     f.life = CLONE_LIFE; f.dropT = 0.38; f.card = card; f.spawnShield = 0.8;
     f.brain = new BotBrain(card.style);
@@ -561,7 +573,7 @@ export class ArenaScene extends Phaser.Scene {
     if (why === 'ko') { this.fire.explode(14, f.x, f.y); this.sparks.explode(12, f.x, f.y); sfx.hit(); }
     this.smoke.explode(12, f.x, f.y);
     const v = f.view;
-    for (const k of ['ring', 'shadow', 'body', 'bars', 'label']) v[k].destroy();
+    for (const k of ['ring', 'shadow', 'glow', 'body', 'bars', 'label']) if (v[k]) v[k].destroy();
     this.fighters.splice(this.fighters.indexOf(f), 1);
     // the card cycles back to the end of the hand
     const w = this.waiting[f.team], i = w.indexOf(f.card);
@@ -620,14 +632,18 @@ export class ArenaScene extends Phaser.Scene {
       const vis = f.alive;
       const alpha = !vis ? 0 : seen ? (f.inBush ? (f.team === 0 ? 0.6 : 0.85) : 1) : 0;
       const drop = f.dropT > 0 ? -260 * (f.dropT / 0.38) ** 2 : 0; // falling in from above
-      v.body.setPosition(f.x, f.y + drop).setRotation(f.aim).setAlpha(alpha).setDepth(f.y + 1 + (drop ? 3000 : 0));
+      f.recoil = Math.max(0, (f.recoil || 0) - 0.12);
+      const rk = f.recoil * 7, bx = f.x - Math.cos(f.aim) * rk, by = f.y + drop - Math.sin(f.aim) * rk;
+      v.body.setPosition(bx, by).setRotation(f.aim).setAlpha(alpha).setDepth(f.y + 1 + (drop ? 3000 : 0));
       v.shadow.setPosition(f.x + 4, f.y + f.r * 0.7).setAlpha(alpha).setDepth(f.y - 1);
       v.ring.setPosition(f.x, f.y).setAlpha(alpha * 0.9).setDepth(f.y - 0.5);
       // walk bob
       const sp = Math.hypot(f.vx, f.vy);
-      const sc = f.kind === 'clone' ? 0.9 : 1;
-      v.body.setScale(TEX_SCALE * sc * (1 + (drop ? 0.6 * f.dropT / 0.38 : 0) + (sp > 40 ? Math.sin(this.now * 18) * 0.035 : 0)));
+      const sc = f.baseScale * (f.kind === 'clone' ? 0.9 : 1) * (1 + (drop ? 0.6 * f.dropT / 0.38 : 0));
+      const bob = sp > 40 ? Math.sin(this.now * 16) * 0.07 : Math.sin(this.now * 3) * 0.015; // squash-and-bob walk
+      v.body.setScale(sc * (1 + bob), sc * (1 - bob));
       if (f.flashT > 0) v.body.setTintFill(0xffffff); else v.body.clearTint();
+      if (v.glow) v.glow.setPosition(bx, by).setRotation(f.aim).setScale(sc * 1.16 * (1 + bob), sc * 1.16 * (1 - bob)).setAlpha(alpha * (0.42 + 0.12 * Math.sin(this.now * 4))).setDepth(f.y + 0.8 + (drop ? 3000 : 0));
       v.label.setPosition(f.x, f.y - f.r - 20 + drop).setAlpha(alpha > 0 ? 1 : 0);
       const g = v.bars; g.clear();
       if (alpha > 0) {
@@ -636,7 +652,7 @@ export class ArenaScene extends Phaser.Scene {
         g.fillStyle(f.team === 0 ? 0x4cd964 : 0xff4d5e, 1); g.fillRoundedRect(x, y, Math.max(2, w * f.hp / f.maxHp), 7, 3);
         if (f.kind === 'clone') { // time left on the field
           g.fillStyle(0x14142a, 0.8); g.fillRect(x, y + 9, w, 4);
-          g.fillStyle(0xffffff, 0.9); g.fillRect(x, y + 9, w * Math.max(0, f.life) / CLONE_LIFE, 4);
+          g.fillStyle(0xffffff, 0.9); g.fillRect(x, y + 9, w * Math.min(1, Math.max(0, f.life) / CLONE_LIFE), 4);
         }
         if (f === P) {
           const aw = (w - 4) / 3;
@@ -657,6 +673,7 @@ export class ArenaScene extends Phaser.Scene {
     // aim indicator
     const g = this.aimG; g.clear();
     const aim = this.controls.aim;
+    if (this.scanBand) { this.scanBand.tilePositionY = -this.now * 40; this.grid.setAlpha(0.09 + 0.04 * Math.sin(this.now * 1.5)); }
     // my half lights up while a card is being dragged
     this.halfG.clear();
     if (this.dragging) { this.halfG.fillStyle(0x3d8bff, 0.16); this.halfG.fillRect(0, 0, ARENA.w / 2, ARENA.h); this.halfG.lineStyle(4, 0x8fd0ff, 0.7); this.halfG.lineBetween(ARENA.w / 2, 0, ARENA.w / 2, ARENA.h); }

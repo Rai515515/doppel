@@ -1,6 +1,7 @@
 // Tiny WebAudio synth for sound effects (no audio files needed).
 let ctx = null, master = null, noiseBuf = null;
 let muted = false;
+let sfxOn = true, musicOn = true, musicGain = null, sfxGain = null, musicTimer = null;
 
 export function unlockAudio() {
   if (!ctx) {
@@ -8,31 +9,69 @@ export function unlockAudio() {
     if (!AC) return;
     ctx = new AC();
     master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+    sfxGain = ctx.createGain(); sfxGain.gain.value = sfxOn ? 1 : 0; sfxGain.connect(master);
+    musicGain = ctx.createGain(); musicGain.gain.value = musicOn ? 0.32 : 0; musicGain.connect(master);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (ctx.state === 'suspended') ctx.resume();
+  if (musicOn) startMusic();
 }
+export function setSfx(on) { sfxOn = on; if (sfxGain) sfxGain.gain.value = on ? 1 : 0; }
+export function setMusic(on) {
+  musicOn = on;
+  if (musicGain) musicGain.gain.setTargetAtTime(on ? 0.32 : 0, ctx.currentTime, 0.2);
+  if (on && ctx) startMusic();
+}
+
+// ---- background music: synth bass + arpeggio, scheduled ahead in small chunks ----
+const BPM = 112, STEP = 60 / BPM / 4; // 16th notes
+const CHORDS = [[45, 57, 60, 64], [41, 53, 57, 60], [43, 55, 59, 62], [40, 52, 55, 59]]; // Am F G Em (MIDI)
+const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+let nextT = 0, stepN = 0;
+function voice(type, f, t, dur, vol, cutoff) {
+  const o = ctx.createOscillator(), g = ctx.createGain(), fl = ctx.createBiquadFilter();
+  o.type = type; o.frequency.value = f; fl.type = 'lowpass'; fl.frequency.value = cutoff;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(fl); fl.connect(g); g.connect(musicGain); o.start(t); o.stop(t + dur + 0.05);
+}
+function schedule() {
+  if (!ctx || !musicOn) return;
+  while (nextT < ctx.currentTime + 0.25) {
+    const bar = Math.floor(stepN / 16) % 4, s16 = stepN % 16, ch = CHORDS[bar];
+    if (s16 % 4 === 0 || s16 === 14) voice('sawtooth', hz(ch[0] - 12), nextT, STEP * 3, 0.22, 380);       // bass
+    const arp = [1, 2, 3, 2][s16 % 4] ;
+    voice('square', hz(ch[arp] + 12), nextT, STEP * 0.9, 0.045, 2400 + 900 * Math.sin(stepN / 9));       // arpeggio
+    if (s16 % 8 === 4) { const n = ctx.createBufferSource(); n.buffer = noiseBuf; const g = ctx.createGain(); g.gain.setValueAtTime(0.05, nextT); g.gain.exponentialRampToValueAtTime(0.001, nextT + 0.08); n.connect(g); g.connect(musicGain); n.start(nextT); n.stop(nextT + 0.1); }
+    nextT += STEP; stepN++;
+  }
+}
+function startMusic() {
+  if (musicTimer || !ctx) return;
+  nextT = ctx.currentTime + 0.1;
+  musicTimer = setInterval(schedule, 90);
+}
+export const musicPlaying = () => !!musicTimer && musicOn;
 export const setMuted = (m) => { muted = m; if (master) master.gain.value = m ? 0 : 0.5; };
 export const isMuted = () => muted;
 
 function tone(type, f0, f1, dur, vol = 0.3, delay = 0) {
-  if (!ctx || muted) return;
+  if (!ctx || muted || !sfxOn) return;
   const t = ctx.currentTime + delay;
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = type; o.frequency.setValueAtTime(f0, t);
   o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
+  o.connect(g); g.connect(sfxGain); o.start(t); o.stop(t + dur + 0.02);
 }
 function noise(dur, vol = 0.3, freq = 1200, q = 1, delay = 0) {
-  if (!ctx || muted) return;
+  if (!ctx || muted || !sfxOn) return;
   const t = ctx.currentTime + delay;
   const s = ctx.createBufferSource(); s.buffer = noiseBuf;
   const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
   const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dur + 0.02);
+  s.connect(f); f.connect(g); g.connect(sfxGain); s.start(t); s.stop(t + dur + 0.02);
 }
 
 let last = {};

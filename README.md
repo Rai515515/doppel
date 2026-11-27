@@ -1,4 +1,4 @@
-# Doppel — v2: clones in every match
+# Doppel — v3a: neon sci-fi look
 
 A 1v1 top-down arena shooter in which every player has an AI **clone** that learns how they play. You can fight your own clone, or share a link so friends can fight it.
 
@@ -35,7 +35,14 @@ Each power level (1–5) adds +8% HP and damage. Upgrades cost coins.
 ## Files
 `index.html`, `css/style.css`, `js/main.js` (menus, HUD, progression), `js/game.js` (match), `js/ai.js`, `js/clone.js`, `js/cards.js` (clone cards, pools), `js/input.js`, `js/audio.js` (WebAudio synth), `js/textures.js`, `js/data.js`.
 
+## v3a: art, settings, polish
+- **Art** was generated with ChatGPT in one conversation using a fixed style lock (prompts in `assets/raw/PROMPTS.md`). It was cleaned (fake backgrounds removed), trimmed and resized by script into `assets/` (about 0.8 MB total). Raw originals stay local and are git-ignored.
+- **Brawlers** are image sprites with an additive team-coloured glow, squash-and-bob walking and recoil. Bullets, Supers, rings and the deploy ring are additive neon. The arena is dark metal with a faint animated grid. Cards use rarity frames (common/rare/epic/legendary, see `rarityOf` in `js/cards.js`).
+- **Settings** (saved in localStorage): joystick size S/M/L, aim sensitivity, left-handed layout, sound, music (WebAudio synth loop), glow effects, player name, replay tutorial.
+- **Tutorial:** shown on first launch, with 5 guided steps (move → aim → Super → deploy a card → win). It can be skipped, and replayed from Settings.
+- Your own deployed clone is labelled "<name>'s clone" in a lilac tint.
+
 ## Credits
 - Engine: [Phaser 3](https://phaser.io) (MIT).
 - Font: Lilita One (Google Fonts, OFL).
-- Art: the plan was to use [Kenney](https://kenney.nl)'s free CC0 packs (Top-down Shooter, Topdown Tanks, UI Pack). Thank you, Kenney! kenney.nl blocked the automated download, so this prototype draws all of its sprites in code (`js/textures.js`). Kenney art can be added to `assets/` later.
+- Art: brawlers, tiles, card frames, icons, logo and background were generated with ChatGPT (image generation) for this project. Particle and effect textures are drawn in code (`js/textures.js`). (Phase 1 planned to use Kenney's CC0 packs, but kenney.nl blocked automated downloads.)

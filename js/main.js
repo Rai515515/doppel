@@ -4,22 +4,30 @@ import { PRESETS, ladderDifficulty, cloneStyle, pushHistory, encodeClone, decode
 import { ArenaScene } from './game.js';
 import { makeTextures } from './textures.js';
 import { Controls } from './input.js';
-import { unlockAudio, sfx, setMuted, isMuted } from './audio.js';
-import { POOL, FOUNDERS, traitsOf, costOf, allCards, selfCard, friendCard, capture, scaleSkill, MAX_CARD_LEVEL } from './cards.js';
+import { unlockAudio, sfx, setMuted, isMuted, setSfx, setMusic, musicPlaying } from './audio.js';
+import { POOL, FOUNDERS, traitsOf, costOf, allCards, selfCard, friendCard, capture, scaleSkill, MAX_CARD_LEVEL, rarityOf } from './cards.js';
 
 const $ = (s) => document.querySelector(s);
 const profile = loadProfile();
+const SETTINGS_DEFAULT = { stick: 'M', sens: 1, lefty: false, sound: true, music: true, glow: true };
+profile.settings = { ...SETTINGS_DEFAULT, ...(profile.settings || {}) };
 window.__doppel = { profile };
 
 // ---------- Phaser ----------
 const DPR = Math.min(window.devicePixelRatio || 1, 2);
+const ART_BRAWLERS = ['blaster', 'lancer', 'brute', 'volt', 'phantom', 'medic'];
 class BootScene extends Phaser.Scene {
   constructor() { super('boot'); }
+  preload() {
+    for (const id of ART_BRAWLERS) this.load.image('br_' + id, `assets/br_${id}.png`);
+    for (const t of ['tile_floor', 'tile_wall', 'tile_bush', 'tile_spawn']) this.load.image(t, `assets/${t}.png`);
+    this.load.on('loaderror', (f) => { window.__doppel.missing = (window.__doppel.missing || []).concat(f.key); console.error('missing asset ' + f.key); });
+  }
   create() {
     makeTextures(this);
     this.registry.set('dpr', DPR);
     portraits = {};
-    for (const id of BRAWLER_IDS) portraits[id] = this.textures.getBase64('body_' + id);
+    for (const id of ART_BRAWLERS) portraits[id] = `assets/por_${id}.png`;
     ready();
   }
 }
@@ -54,19 +62,20 @@ const hud = {
     const box = $('#hand'); box.innerHTML = '';
     sc.hands[0].forEach((c, i) => {
       const el = document.createElement('div');
-      el.className = 'hcard b-' + c.brawler; el.dataset.slot = i; el.dataset.cost = c.cost;
+      el.className = 'hcard b-' + c.brawler + ' r-' + rarityOf(c); el.dataset.slot = i; el.dataset.cost = c.cost;
       el.innerHTML = `<div class="cost">${c.cost}</div><img src="${portraits[c.brawler]}" alt=""><div class="cn">${esc(c.short || c.name)}</div>`;
       box.appendChild(el);
     });
     for (const c of sc.waiting[0]) {
       const el = document.createElement('div');
-      el.className = 'hcard waiting b-' + c.brawler;
+      el.className = 'hcard waiting b-' + c.brawler + ' r-' + rarityOf(c);
       el.innerHTML = `<div class="cost">${c.cost}</div><img src="${portraits[c.brawler]}" alt=""><div class="cn">on field</div>`;
       box.appendChild(el);
     }
     this._e = -1;
   },
   tick(sc) {
+    if (tut) tutTick(sc);
     const e = sc.energy[0];
     $('#energy-fill').style.transform = `scaleX(${e / 10})`;
     const ei = Math.floor(e);
@@ -119,9 +128,10 @@ const OWNER = { self: 'Your clone', founder: 'Founder', pool: 'Captured', friend
 function cardHTML(c, opts = {}) {
   const st = c.style;
   const bar = (label, v) => `<div>${label}<i><b style="width:${Math.round(Math.max(0, Math.min(1, v)) * 100)}%"></b></i></div>`;
-  return `<div class="ccard b-${c.brawler}${opts.indeck ? ' indeck' : ''}" data-id="${esc(c.id)}">
+  const rar = rarityOf(c);
+  return `<div class="ccard b-${c.brawler} r-${rar}${opts.indeck ? ' indeck' : ''}" data-id="${esc(c.id)}">
     <div class="cost">${costOf(c)}</div>${c.owner !== 'self' ? `<div class="clv">Lv ${c.level}</div>` : ''}
-    <img src="${portraits[c.brawler]}" alt=""><div class="cn">${esc(c.short || c.name)}</div>
+    <img src="${portraits[c.brawler]}" alt=""><div class="cn">${esc(c.short || c.name)}</div><div class="rar">${rar}</div>
     <div class="badges">${traitsOf(st).map((t) => `<span>${t}</span>`).join('')}</div>
     ${opts.detail ? `<div class="own">${OWNER[c.owner]}${c.untrained ? ' · still learning' : ''} · ${BRAWLERS[c.brawler].name}</div>
       <div class="stats">${bar('Aggro', st.approach)}${bar('Range', st.dist / 700)}${bar('Dodge', st.dodge)}${bar('Aim', st.acc)}</div>` : ''}
@@ -191,7 +201,7 @@ function renderSelect() {
       (un ? `<div class="lv">Power ${lvl}/${MAX_LEVEL} · +${(lvl - 1) * 8}% HP & dmg</div>
         <div class="row"><button class="btn small yellow pick">${profile.selected === id ? 'Selected' : 'Select'}</button>
         <button class="btn small blue up" ${lvl >= MAX_LEVEL || profile.coins < cost ? 'disabled' : ''}>${lvl >= MAX_LEVEL ? 'MAX' : '⬆ ' + cost + ' 🪙'}</button></div>`
-        : `<div class="lock">🔒 Unlocks at ${B.unlock} 🏆</div>`);
+        : `<div class="lock"><img src="assets/ic_lock.png" alt=""> Unlocks at ${B.unlock} <img src="assets/ic_trophy.png" alt=""></div>`);
     if (un) {
       c.querySelector('.pick').onclick = () => { sfx.click(); profile.selected = id; save(); renderSelect(); };
       c.querySelector('.up').onclick = () => {
@@ -232,6 +242,9 @@ function startMatch(mode, opts = {}) {
     save();
   } else if (mode === 'sim') {
     enemy = opts.enemy;
+  } else if (mode === 'tutorial') {
+    enemy = { name: 'Training clone', brawler: 'blaster', level: 1, style: PRESETS.easy };
+    Object.assign(opts, { time: 600, koToWin: 1, passiveEnemy: () => !tut || tut.step < 4 });
   }
   // decks: mine from the Deck screen; the opponent brings 4 pool clones (skill scaled to the ladder)
   const deck = opts.deck || deckCards();
@@ -239,12 +252,14 @@ function startMatch(mode, opts = {}) {
     .map((c) => ({ ...c, level: lvl, style: mode === 'friend' ? c.style : scaleSkill(c.style, diff) }));
   const cfg = {
     mode, player, enemy, hud, controls, deck, enemyDeck, prize: opts.prize || prize, autoDeploy: !!opts.autoDeploy,
-    record: mode !== 'sim' || !!opts.record,
+    glow: profile.settings.glow, time: opts.time, koToWin: opts.koToWin, passiveEnemy: opts.passiveEnemy,
+    record: (mode !== 'sim' && mode !== 'tutorial') || !!opts.record,
     autopilot: opts.autopilot || null,
     speed: opts.speed || 1,
     onEnd: (r) => endMatch(mode, r, cfg),
   };
   controls.reset();
+  $('#welcome').classList.add('hidden');
   show('hud');
   game.loop.wake();
   if (game.scene.isActive('arena')) game.scene.stop('arena');
@@ -255,6 +270,7 @@ function startMatch(mode, opts = {}) {
 function endMatch(mode, r, cfg) {
   game.scene.stop('arena');
   game.loop.sleep();
+  if (mode === 'tutorial') return tutorialDone(r);
   let dT = 0, dC = 0;
   const base = r.result === 'win' ? 25 : r.result === 'draw' ? 15 : 10;
   dC = base + 3 * r.playerKOs;
@@ -272,9 +288,9 @@ function endMatch(mode, r, cfg) {
   $('#r-title').textContent = r.result === 'win' ? 'VICTORY!' : r.result === 'loss' ? 'DEFEAT' : 'DRAW';
   $('#r-title').className = 'res-title ' + r.result;
   $('#r-score').textContent = `${cfg.player.name} ${r.score[0]} – ${r.score[1]} ${cfg.enemy.name}`;
-  $('#r-trophy').textContent = `🏆 ${dT >= 0 ? '+' : '−'}${Math.abs(dT)}`;
+  $('#r-trophy').innerHTML = `<img class="ic" src="assets/ic_trophy.png" alt=""> ${dT >= 0 ? '+' : '−'}${Math.abs(dT)}`;
   $('#r-trophy').classList.toggle('hidden', mode !== 'ladder');
-  $('#r-coins').textContent = `🪙 +${dC}`;
+  $('#r-coins').innerHTML = `<img class="ic" src="assets/ic_coin.png" alt=""> +${dC}`;
   // capture: beating a clone adds it to your collection (again = level up)
   const cap = $('#r-capture');
   let captured = null;
@@ -331,6 +347,73 @@ async function shareClone() {
 }
 window.__doppel.shareLink = shareLink;
 
+// ---------- settings ----------
+function applySettings() {
+  const st = profile.settings;
+  controls.configure(st);
+  setSfx(st.sound); setMusic(st.music);
+  const sc = window.__doppel.scene; if (sc) sc.glowOn = st.glow;
+}
+function renderSettings() {
+  const st = profile.settings;
+  $('#set-name').value = profile.name;
+  for (const b of document.querySelectorAll('#set-stick button')) b.classList.toggle('on', b.dataset.v === st.stick);
+  $('#set-sens').value = st.sens; $('#set-sens-v').textContent = (+st.sens).toFixed(1) + '×';
+  for (const k of ['lefty', 'sound', 'music', 'glow']) $('#set-' + k).classList.toggle('on', !!st[k]);
+  show('settings');
+}
+function wireSettings() {
+  const set = (k, v) => { profile.settings[k] = v; save(); applySettings(); renderSettings(); };
+  $('#b-settings').onclick = () => { unlockAudio(); sfx.click(); renderSettings(); };
+  $('#set-back').onclick = () => { sfx.click(); renderHome(); };
+  $('#set-name').addEventListener('input', (e) => { profile.name = e.target.value.trim().slice(0, 16); save(); });
+  for (const b of document.querySelectorAll('#set-stick button')) b.onclick = () => { sfx.click(); set('stick', b.dataset.v); };
+  $('#set-sens').addEventListener('input', (e) => { profile.settings.sens = +e.target.value; $('#set-sens-v').textContent = (+e.target.value).toFixed(1) + '×'; save(); applySettings(); });
+  for (const k of ['lefty', 'sound', 'music', 'glow']) $('#set-' + k).onclick = () => { unlockAudio(); set(k, !profile.settings[k]); sfx.click(); };
+  $('#set-tutorial').onclick = () => { sfx.click(); startTutorial(); };
+}
+
+// ---------- tutorial: a guided mini-match ----------
+let tut = null;
+const TUT_STEPS = [
+  { text: (l) => `Drag on the ${l ? 'right' : 'left'} side to move (or WASD)`, done: (sc) => sc.pstats.moved > 220 },
+  { text: (l) => `Drag on the ${l ? 'left' : 'right'} side to aim, let go to shoot. A quick tap auto-aims.`, done: (sc) => sc.pstats.attacks >= 2 },
+  { text: () => 'Your SUPER is charged — tap it (or drag it to aim)', start: (sc) => { sc.player.superCharge = 1; }, done: (sc) => sc.pstats.supers >= 1 },
+  { text: () => 'Drag a clone card from the bottom onto your half of the arena', start: (sc) => { sc.energy[0] = 10; }, done: (sc) => sc.pstats.deploys >= 1 },
+  { text: () => 'Knock out the training clone to win!', start: (sc) => { sc.enemy.hp = Math.round(sc.enemy.maxHp * 0.45); }, done: () => false },
+];
+function startTutorial() {
+  $('#welcome').classList.add('hidden');
+  tut = { step: -1 };
+  window.__doppel.tut = tut;
+  startMatch('tutorial');
+  $('#tutbar').classList.remove('hidden', 'done');
+}
+function tutTick(sc) {
+  if (sc.state !== 'play') { $('#tut-text').textContent = 'Get ready…'; $('#tut-step').textContent = ''; return; }
+  if (tut.step < 0 || TUT_STEPS[tut.step].done(sc)) {
+    if (tut.step >= 0) sfx.superReady();
+    tut.step++;
+    const S = TUT_STEPS[tut.step];
+    if (S.start) S.start(sc);
+    $('#tut-step').textContent = `STEP ${tut.step + 1}/${TUT_STEPS.length}`;
+    $('#tut-text').textContent = S.text(profile.settings.lefty);
+    const bar = $('#tutbar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = 'pop .5s';
+  }
+}
+function endTutorial() {
+  tut = null; window.__doppel.tut = null;
+  $('#tutbar').classList.add('hidden');
+  profile.tutorialDone = true; save();
+}
+function tutorialDone(r) {
+  const won = r.result === 'win';
+  endTutorial();
+  renderHome();
+  toast(won ? 'Tutorial complete! Now play the Ladder and capture clones.' : 'Tutorial over — you can replay it from Settings.');
+  window.__doppel.tutorialResult = r.result;
+}
+
 // ---------- wiring ----------
 function wire() {
   $('#pname').addEventListener('input', (e) => { profile.name = e.target.value.trim().slice(0, 16); save(); });
@@ -349,12 +432,16 @@ function wire() {
   $('#deck-back').onclick = () => { sfx.click(); renderHome(); };
   $('#col-back').onclick = () => { sfx.click(); renderHome(); };
   wireHand();
+  wireSettings();
+  $('#w-start').onclick = () => { unlockAudio(); sfx.click(); startTutorial(); };
+  $('#w-skip').onclick = () => { unlockAudio(); sfx.click(); $('#welcome').classList.add('hidden'); profile.tutorialDone = true; save(); };
+  $('#tut-skip').onclick = () => { sfx.click(); game.scene.stop('arena'); game.loop.sleep(); endTutorial(); renderHome(); };
   $('#b-friend').onclick = () => { sfx.click(); startMatch('friend'); };
   $('#b-friend-x').onclick = () => { history.replaceState(null, '', location.pathname + location.search); friend = null; renderHome(); };
   $('#r-again').onclick = () => { sfx.click(); startMatch(lastMode === 'sim' ? 'ladder' : lastMode); };
   $('#r-home').onclick = () => { sfx.click(); renderHome(); };
   $('#r-share').onclick = () => { sfx.click(); shareClone(); };
-  $('#mute').onclick = () => { unlockAudio(); setMuted(!isMuted()); renderHome(); };
+  $('#mute').onclick = () => { unlockAudio(); setMuted(!isMuted()); renderHome(); };  // quick mute-all (settings has separate sound/music)
   $('#quit').onclick = () => {
     if ($('#quit').dataset.armed) { game.scene.stop('arena'); game.loop.sleep(); delete $('#quit').dataset.armed; renderHome(); return; }
     $('#quit').dataset.armed = '1'; toast('Tap ✕ again to leave (no rewards).');
@@ -410,9 +497,11 @@ function wireHand() {
 function ready() {
   readHash();
   wire();
+  applySettings();
   renderHome();
+  if (!profile.tutorialDone && !friend) $('#welcome').classList.remove('hidden');
   game.loop.sleep();
   $('#loading').remove();
   // test hooks (used by the automated checks)
-  Object.assign(window.__doppel, { startMatch, renderHome, renderDeck, renderCollection, cloneStyle, encodeClone, decodeClone, PRESETS, POOL, FOUNDERS, deckCards, cards });
+  Object.assign(window.__doppel, { startMatch, renderHome, renderDeck, renderCollection, renderSettings, startTutorial, controls, musicPlaying, cloneStyle, encodeClone, decodeClone, PRESETS, POOL, FOUNDERS, deckCards, cards });
 }
