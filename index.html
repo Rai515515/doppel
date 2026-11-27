@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1d1f30">
+<title>Doppel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%AA%9E%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+</head>
+<body>
+<div id="game"></div>
+
+<!-- in-match HUD + touch controls -->
+<div id="hud" class="hidden">
+  <div id="controls"></div>
+  <div class="scorebar">
+    <div class="sc blue"><span id="sc-blue">0</span><small id="nm-blue">You</small></div>
+    <div id="timer">2:00</div>
+    <div class="sc red"><span id="sc-red">0</span><small id="nm-red">Bot</small></div>
+  </div>
+  <button id="quit" class="iconbtn" aria-label="Leave match">✕</button>
+  <button id="superbtn" aria-label="Super"><span>SUPER</span></button>
+  <div id="banner"></div>
+  <div id="respawn" class="hidden"></div>
+  <div id="vignette"></div>
+  <div id="deskhint">WASD move · click to shoot · E / right-click super</div>
+</div>
+
+<!-- menus -->
+<div id="menus">
+  <section id="home" class="screen">
+    <header class="topbar">
+      <input id="pname" maxlength="16" placeholder="Your name" autocomplete="off" spellcheck="false">
+      <div class="pill trophy">🏆 <b id="h-trophies">0</b></div>
+      <div class="pill coin">🪙 <b id="h-coins">0</b></div>
+      <button id="mute" class="iconbtn small" aria-label="Sound">🔊</button>
+    </header>
+    <div class="home-main">
+      <div class="showcase">
+        <img id="h-portrait" alt="">
+        <div class="bname" id="h-bname">Blaster</div>
+        <div class="blevel" id="h-blevel">Power 1</div>
+        <button class="btn ghost" id="b-brawlers">Change brawler</button>
+      </div>
+      <div class="home-actions">
+        <div class="logo">DOPPEL</div>
+        <div id="friend-card" class="friend hidden">
+          <div>⚔️ <b id="friend-title">Fight X's clone</b></div>
+          <div class="sub" id="friend-sub"></div>
+          <div class="row"><button class="btn yellow" id="b-friend">Fight!</button><button class="btn ghost small" id="b-friend-x">Dismiss</button></div>
+        </div>
+        <button class="btn yellow big" id="b-ladder">▶ Play Ladder<small id="h-diff">vs Easy bot</small></button>
+        <button class="btn purple" id="b-clone">🪞 Fight My Clone</button>
+        <button class="btn blue" id="b-upgrade">⬆ Upgrade</button>
+        <div class="clone-card" id="clone-card"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="select" class="screen hidden">
+    <header class="topbar">
+      <button class="iconbtn" id="sel-back" aria-label="Back">←</button>
+      <h2>Brawlers</h2>
+      <div class="pill trophy">🏆 <b class="s-trophies">0</b></div>
+      <div class="pill coin">🪙 <b class="s-coins">0</b></div>
+    </header>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section id="results" class="screen hidden">
+    <div class="res-box">
+      <div class="res-title" id="r-title">VICTORY</div>
+      <div class="res-score" id="r-score">3 – 1</div>
+      <div class="res-row">
+        <div class="pill trophy big" id="r-trophy">🏆 +8</div>
+        <div class="pill coin big" id="r-coins">🪙 +25</div>
+      </div>
+      <div class="res-note" id="r-note"></div>
+      <div id="r-ask" class="ask hidden">
+        <div id="r-ask-q">Did that clone play like them?</div>
+        <div class="row"><button class="btn small green" data-a="yes">Yes!</button><button class="btn small ghost" data-a="sort of">Sort of</button><button class="btn small red" data-a="no">Not really</button></div>
+      </div>
+      <div class="row">
+        <button class="btn purple" id="r-share">📤 Share my clone</button>
+        <button class="btn yellow" id="r-again">Play again</button>
+        <button class="btn ghost" id="r-home">Home</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="rotate"><div class="phone">📱</div><div>Rotate your phone</div><small>Doppel plays in landscape</small></div>
+<div id="toast"></div>
+<div id="loading">Loading…</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
