@@ -32,7 +32,12 @@ class BootScene extends Phaser.Scene {
     this.registry.set('dpr', DPR);
     portraits = {};
     for (const id of ART_BRAWLERS) portraits[id] = `../assets/por_${id}.png`;
-    ready();
+    // menu art (card frames, portraits, icons) is fetched and decoded before the menus appear, so nothing pops in late
+    const menuArt = ['bg_home.jpg', 'logo.png', 'ic_coin.png', 'ic_gear.png', 'ic_lock.png', 'ic_quest.png', 'ic_trophy.png',
+      ...['common', 'rare', 'epic', 'legendary'].map((r) => `frame_${r}.png`), ...ART_BRAWLERS.map((id) => `por_${id}.png`)];
+    const keep = window.__doppel.menuArt = menuArt.map((f) => { const im = new Image(); im.src = '../assets/' + f; return im; });
+    const all = Promise.all(keep.map((im) => im.decode().catch(() => console.error('missing asset ' + im.src))));
+    Promise.race([all, new Promise((r) => setTimeout(r, 6000))]).then(() => { window.__doppel.artReady = keep.every((im) => im.complete && im.naturalWidth > 0); ready(); });
   }
 }
 let portraits = {};
