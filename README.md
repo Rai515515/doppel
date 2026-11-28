@@ -66,6 +66,17 @@ Duel, Mirror Duo and Core Rush give +8 / −5 trophies. Survival gives coins per
 - **Tutorial:** shown on first launch, with 5 guided steps (move → aim → Super → deploy a card → win). It can be skipped, and replayed from Settings.
 - Your own deployed clone is labelled "<name>'s clone" in a lilac tint.
 
+## Portrait preview (in testing): `/preview/`
+A portrait rebuild lives in `preview/` and is served at `rai515515.github.io/doppel/preview/`. The root game above is unchanged until it ships.
+- **Layout:** portrait only (390×844 target, notch / home-bar safe areas), Clash-style menus with a bottom tab bar (Skins · Brawlers · Battle · Clones · Quests) and a card tray with the NEXT card. Landscape shows "Rotate your phone".
+- **Controls:** one floating joystick (thumb anywhere) and **auto-fire** at the enemy in range you move toward. SUPER: tap = auto-aim, drag = aim it yourself. Left-handed puts SUPER on the left.
+- **Arenas** are the same layouts rotated 90° (distances unchanged): my side at the bottom.
+- **Traps** (`TRAP` and layouts in `preview/js/data.js`): spike tiles, laser gates, gas vents, bounce pads. They hit everyone, are never within 2 tiles of a spawn, scale with trophies (0 / 60 / 150), and Survival adds one per wave. Bots avoid live traps.
+- **Clone learning** adds target priority (lowest HP / closest / attacker / cards), Super aim (drag vs tap, lead) and trap baiting. Auto-fire matches don't overwrite older aim data. Share links are v2 (v1 links still load).
+- **Combat camera:** zoom ×1.2 + tilt when an enemy is in range, eases back 1 s after; 80 ms hit-stop on knockouts. Settings: Combat camera, Screen shake.
+- **Save:** separate key `doppel.profile.v1_preview`. On first open it copies your main save (read-only), so the real profile is never touched.
+- Font: Lilita One is self-hosted in `fonts/` (OFL, see `fonts/OFL.txt`).
+
 ## Credits
 - Engine: [Phaser 3](https://phaser.io) (MIT).
 - Font: Lilita One (Google Fonts, OFL).
